@@ -63,7 +63,14 @@ export class AccountingOutreachScheduler {
   private async resetMonthlyCycle(monthKey: string) {
     const { count } = await this.prisma.accountingClient.updateMany({
       where: { OR: [{ cycleMonth: null }, { cycleMonth: { not: monthKey } }] },
-      data: { hasReplied: false, unansweredCount: 0, cycleMonth: monthKey },
+      data: {
+        hasReplied: false,
+        unansweredCount: 0,
+        lastOutreachLevel: null,
+        repliedAtLevel: null,
+        replyOrigin: null,
+        cycleMonth: monthKey,
+      },
     });
     if (count > 0)
       this.logger.log(
@@ -104,7 +111,13 @@ export class AccountingOutreachScheduler {
         );
       }
 
-      const result = await this.sender.sendTemplate(config, client, message);
+      const level = decision.kind === 'INITIAL' ? 0 : decision.insistenceNumber;
+      const result = await this.sender.sendTemplate(
+        config,
+        client,
+        message,
+        level,
+      );
       if (!result.ok) {
         // Un error de Meta suele ser de configuración (plantilla, token): se corta para no repetirlo en cada cliente
         return this.saveRunSummary(

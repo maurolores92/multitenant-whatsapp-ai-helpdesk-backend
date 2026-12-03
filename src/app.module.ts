@@ -18,6 +18,7 @@ import { AgentsModule } from './agents/agents.module';
 import { AccountingClientsModule } from './accounting-clients/accounting-clients.module';
 import { ScheduleModule } from '@nestjs/schedule';
 import { AccountingOutreachModule } from './accounting-outreach/accounting-outreach.module';
+import { DashboardModule } from './dashboard/dashboard.module';
 
 @Module({
   imports: [
@@ -38,6 +39,7 @@ import { AccountingOutreachModule } from './accounting-outreach/accounting-outre
     AgentsModule,
     AccountingClientsModule,
     AccountingOutreachModule,
+    DashboardModule,
   ],
   controllers: [AppController],
   providers: [AppService],

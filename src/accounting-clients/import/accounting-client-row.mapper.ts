@@ -1,3 +1,4 @@
+import { AccountingReplyOrigin } from '@prisma/client';
 import { normalizeArgentinePhone } from '../argentine-phone.normalizer';
 import { parseArgentinaDateTime } from './argentina-date-time.parser';
 
@@ -20,6 +21,7 @@ export interface ImportedAccountingClient {
   phone: string;
   name: string;
   hasReplied: boolean;
+  replyOrigin: AccountingReplyOrigin | null;
   lastReplyAt: Date | null;
   lastAiMessageAt: Date | null;
   aiMessageCount: number;
@@ -93,6 +95,8 @@ export const mapAccountingSheetRow = (
       phone,
       name,
       hasReplied,
+      // La respuesta viene del Excel: no se sabe con qué mensaje respondió
+      replyOrigin: hasReplied ? AccountingReplyOrigin.IMPORT : null,
       lastReplyAt: parseArgentinaDateTime(row.replyDate),
       lastAiMessageAt: parseArgentinaDateTime(row.lastSentAt),
       aiMessageCount,

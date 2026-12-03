@@ -75,7 +75,14 @@ describe('AccountingOutreachScheduler', () => {
 
     expect(prisma.accountingClient.updateMany).toHaveBeenCalledWith({
       where: { OR: [{ cycleMonth: null }, { cycleMonth: { not: '2026-12' } }] },
-      data: { hasReplied: false, unansweredCount: 0, cycleMonth: '2026-12' },
+      data: {
+        hasReplied: false,
+        unansweredCount: 0,
+        lastOutreachLevel: null,
+        repliedAtLevel: null,
+        replyOrigin: null,
+        cycleMonth: '2026-12',
+      },
     });
   });
 
@@ -89,6 +96,7 @@ describe('AccountingOutreachScheduler', () => {
       CONFIG,
       pending,
       CONFIG.messages.initial,
+      0,
     );
     expect(prisma.accountingOutreachConfig.update.mock.calls[0]).toMatchObject([
       { where: { id: 'cfg-1' }, data: { lastRunSummary: '1 enviados' } },
@@ -115,6 +123,7 @@ describe('AccountingOutreachScheduler', () => {
       CONFIG,
       pending,
       CONFIG.messages.insistences[0],
+      1,
     );
   });
 

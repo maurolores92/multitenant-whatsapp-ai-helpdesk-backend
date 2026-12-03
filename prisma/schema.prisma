@@ -617,6 +617,9 @@ model AccountingClient {
   hasReplied      Boolean   @default(false) // Respondió en el ciclo actual
   lastAiMessageAt DateTime? // Último mensaje enviado por el sistema
   lastReplyAt     DateTime? // Última respuesta del cliente
+  lastOutreachLevel Int? // Nivel del último mensaje programado del ciclo: 0 = inicial, N = insistencia N
+  replyOrigin       AccountingReplyOrigin? // Origen de la respuesta del ciclo (null: no respondió)
+  repliedAtLevel    Int? // Nivel del último mensaje recibido cuando respondió por primera vez en el ciclo (null: sin mensaje previo)
   cycleMonth      String? // Mes del ciclo actual (aaaa-mm, hora argentina). Al cambiar de mes se reinicia el seguimiento
 
   createdAt DateTime @default(now())
@@ -626,6 +629,12 @@ model AccountingClient {
   @@index([tenantId, hasReplied])
   @@index([tenantId, isActive])
   @@map("accounting_clients")
+}
+
+/// De dónde salió la respuesta de un Cliente Contador en el ciclo actual
+enum AccountingReplyOrigin {
+  IMPORT // Marcada como respondida en el Excel importado (sin detalle de nivel)
+  WHATSAPP // El cliente respondió por WhatsApp y lo registró el sistema
 }
 
 /// Envíos programados del módulo Contadores (uno por línea/módulo). Solo reglas: la IA no genera texto.

@@ -11,7 +11,7 @@ import {
 export type OutreachSendResult = { ok: true } | { ok: false; error: string };
 
 /**
- * Envía una plantilla programada (inicial o insistencia) y actualiza el seguimiento del cliente.
+ * Envía una plantilla programada (nivel 0 = inicial, N = insistencia N) y actualiza el seguimiento del cliente.
  * Si Meta rechaza el envío, no se cuenta como enviado.
  */
 @Injectable()
@@ -25,6 +25,7 @@ export class AccountingOutreachSenderService {
     target: { tenantId: string; agentId: string },
     client: Pick<AccountingClient, 'id' | 'name' | 'phone'>,
     message: OutreachTemplateMessage,
+    level: number,
   ): Promise<OutreachSendResult> {
     const result = await this.metaCloudApi.sendTemplateMessage({
       ...target,
@@ -41,6 +42,7 @@ export class AccountingOutreachSenderService {
         aiMessageCount: { increment: 1 },
         unansweredCount: { increment: 1 },
         lastAiMessageAt: new Date(),
+        lastOutreachLevel: level,
       },
     });
     await recordOutreachMessage(this.prisma, {

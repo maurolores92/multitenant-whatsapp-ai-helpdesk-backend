@@ -1,0 +1,206 @@
+import { Injectable } from '@nestjs/common';
+import {
+  AgentArea,
+  ConversationStatus,
+  SenderType,
+  TicketPriority,
+  TicketStatus,
+} from '@prisma/client';
+import { PrismaService } from '../../prisma/prisma.service';
+import { buildAgentAreaFilter } from '../../auth/area-access.helper';
+import { PERMISSIONS } from '../../auth/constants/permissions.constant';
+import { DashboardUser, resolveDashboardAccess } from '../dashboard-access';
+import {
+  lastArgentinaDayKeys,
+  startOfArgentinaMonth,
+} from '../dashboard-period';
+import { loadModuleLines } from '../module-lines.query';
+import { buildConversationSeries } from './conversation-series';
+
+const SERIES_DAYS = 30;
+const CLOSED_TICKET_STATUSES: TicketStatus[] = [
+  TicketStatus.RESOLVED,
+  TicketStatus.CANCELLED,
+];
+const URGENT_PRIORITIES: TicketPriority[] = [
+  TicketPriority.CRITICAL,
+  TicketPriority.HIGH,
+];
+
+/** Conversaciones y tickets de Soporte Técnico (incluye los registros previos sin línea asignada). */
+const buildScope = (tenantId: string) => ({
+  tenantId,
+  ...buildAgentAreaFilter([AgentArea.TECHNICAL_SERVICE]),
+});
+
+/**
+ * Dashboard de Soporte Técnico. Cada sección exige el permiso de lo que muestra:
+ * chats (Chats de IA), tickets (acceso a Servicio Técnico) y líneas (solo administradores).
+ */
+@Injectable()
+export class TechnicalDashboardService {
+  constructor(private readonly prisma: PrismaService) {}
+
+  async getSummary(tenantId: string, user: DashboardUser, now = new Date()) {
+    const access = resolveDashboardAccess(user);
+    const scope = buildScope(tenantId);
+    const monthStart = startOfArgentinaMonth(now);
+
+    const [chats, tickets, lines] = await Promise.all([
+      access.can(PERMISSIONS.READ_CHATS)
+        ? this.loadChats(scope, monthStart, now)
+        : null,
+      access.can(PERMISSIONS.ACCESS_TECHNICAL_SERVICE)
+        ? this.loadTickets(scope, monthStart)
+        : null,
+      access.isAdmin
+        ? loadModuleLines(this.prisma, tenantId, AgentArea.TECHNICAL_SERVICE)
+        : null,
+    ]);
+    return { generatedAt: now, chats, tickets, lines };
+  }
+
+  private async loadChats(
+    scope: ReturnType<typeof buildScope>,
+    monthStart: Date,
+    now: Date,
+  ) {
+    const dayKeys = lastArgentinaDayKeys(now, SERIES_DAYS);
+    const seriesStart = new Date(
+      now.getTime() - SERIES_DAYS * 24 * 60 * 60 * 1000,
+    );
+    const resolvedThisMonth = {
+      ...scope,
+      status: ConversationStatus.RESOLVED,
+      updatedAt: { gte: monthStart },
+    };
+
+    const [byStatus, waiting, resolved, resolvedByAi, seriesRows] =
+      await Promise.all([
+        this.prisma.conversation.groupBy({
+          by: ['status'],
+          where: { ...scope, status: { not: ConversationStatus.RESOLVED } },
+          _count: { _all: true },
+        }),
+        this.prisma.conversation.findMany({
+          where: { ...scope, status: ConversationStatus.WAITING_AGENT },
+          orderBy: { updatedAt: 'asc' },
+          take: 6,
+          select: {
+            id: true,
+            updatedAt: true,
+            aiDiagnostic: true,
+            customer: { select: { name: true, phone: true } },
+          },
+        }),
+        this.prisma.conversation.count({ where: resolvedThisMonth }),
+        this.prisma.conversation.count({
+          where: {
+            ...resolvedThisMonth,
+            messages: { none: { senderType: SenderType.AGENT } },
+          },
+        }),
+        this.prisma.conversation.findMany({
+          where: { ...scope, createdAt: { gte: seriesStart } },
+          select: {
+            createdAt: true,
+            status: true,
+            _count: {
+              select: { messages: { where: { senderType: SenderType.AGENT } } },
+            },
+          },
+        }),
+      ]);
+
+    return {
+      open: Object.fromEntries(
+        byStatus.map((row) => [row.status, row._count._all]),
+      ),
+      waiting,
+      resolvedThisMonth: resolved,
+      resolvedByAiThisMonth: resolvedByAi,
+      series: buildConversationSeries(
+        dayKeys,
+        seriesRows.map((row) => ({
+          createdAt: row.createdAt,
+          status: row.status,
+          agentMessages: row._count.messages,
+        })),
+      ),
+    };
+  }
+
+  private async loadTickets(
+    scope: ReturnType<typeof buildScope>,
+    monthStart: Date,
+  ) {
+    const open = { ...scope, status: { notIn: CLOSED_TICKET_STATUSES } };
+    const ticketSelect = {
+      id: true,
+      title: true,
+      status: true,
+      priority: true,
+      serviceType: true,
+      reason: true,
+      serviceOrderNumber: true,
+      createdAt: true,
+      customer: { select: { name: true } },
+      equipment: { select: { name: true, serialNumber: true } },
+    };
+
+    const [
+      byStatus,
+      createdThisMonth,
+      resolvedThisMonth,
+      byReason,
+      urgent,
+      recent,
+    ] = await Promise.all([
+      this.prisma.ticket.groupBy({
+        by: ['status'],
+        where: open,
+        _count: { _all: true },
+      }),
+      this.prisma.ticket.count({
+        where: { ...scope, createdAt: { gte: monthStart } },
+      }),
+      this.prisma.ticket.count({
+        where: {
+          ...scope,
+          status: TicketStatus.RESOLVED,
+          updatedAt: { gte: monthStart },
+        },
+      }),
+      this.prisma.ticket.groupBy({
+        by: ['reason'],
+        where: { ...scope, createdAt: { gte: monthStart } },
+        _count: { _all: true },
+      }),
+      this.prisma.ticket.findMany({
+        where: { ...open, priority: { in: URGENT_PRIORITIES } },
+        orderBy: [{ priority: 'desc' }, { createdAt: 'asc' }],
+        take: 6,
+        select: ticketSelect,
+      }),
+      this.prisma.ticket.findMany({
+        where: scope,
+        orderBy: { createdAt: 'desc' },
+        take: 6,
+        select: ticketSelect,
+      }),
+    ]);
+
+    return {
+      open: Object.fromEntries(
+        byStatus.map((row) => [row.status, row._count._all]),
+      ),
+      createdThisMonth,
+      resolvedThisMonth,
+      byReason: byReason
+        .map((row) => ({ reason: row.reason, count: row._count._all }))
+        .sort((a, b) => b.count - a.count),
+      urgent,
+      recent,
+    };
+  }
+}

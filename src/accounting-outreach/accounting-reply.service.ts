@@ -1,3 +1,4 @@
+import { AccountingReplyOrigin } from '@prisma/client';
 import { Injectable, Logger } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
 import { MetaCloudApiService } from '../whatsapp/providers/meta-cloud-api.service';
@@ -44,6 +45,12 @@ export class AccountingReplyService {
         lastReplyAt: now,
         unansweredCount: 0,
         cycleMonth: monthKey,
+        // En qué nivel de la campaña respondió (solo la primera respuesta del ciclo)
+        ...(isFirstReplyThisCycle && {
+          replyOrigin: AccountingReplyOrigin.WHATSAPP,
+          repliedAtLevel:
+            client.cycleMonth === monthKey ? client.lastOutreachLevel : null,
+        }),
       },
     });
     if (!isFirstReplyThisCycle) return;

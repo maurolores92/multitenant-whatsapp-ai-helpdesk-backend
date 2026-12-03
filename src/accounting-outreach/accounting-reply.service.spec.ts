@@ -60,6 +60,24 @@ describe('AccountingReplyService', () => {
     );
   });
 
+  it('debe guardar en qué nivel de la campaña respondió el cliente', async () => {
+    const now = new Date(Date.now() - 3 * 60 * 60 * 1000);
+    const monthKey = `${now.getUTCFullYear()}-${String(now.getUTCMonth() + 1).padStart(2, '0')}`;
+    const { prisma, service } = build({
+      id: 'c-1',
+      name: 'Faberi',
+      hasReplied: false,
+      lastOutreachLevel: 2,
+      cycleMonth: monthKey,
+    });
+
+    await service.handleReply(params);
+
+    expect(prisma.accountingClient.update.mock.calls[0]).toMatchObject([
+      { data: { repliedAtLevel: 2 } },
+    ]);
+  });
+
   it('no debe seguir la charla si el cliente ya respondió este mes', async () => {
     const now = new Date(Date.now() - 3 * 60 * 60 * 1000);
     const monthKey = `${now.getUTCFullYear()}-${String(now.getUTCMonth() + 1).padStart(2, '0')}`;

@@ -1,3 +1,4 @@
+import { AccountingReplyOrigin } from '@prisma/client';
 import {
   mapAccountingSheetRow,
   normalizeHeader,
@@ -21,6 +22,7 @@ describe('mapAccountingSheetRow', () => {
         phone: '+5492235383909',
         name: 'Golosinas Orfei',
         hasReplied: true,
+        replyOrigin: AccountingReplyOrigin.IMPORT,
         lastReplyAt: new Date('2026-12-01T16:23:00.000Z'),
         lastAiMessageAt: new Date('2026-12-02T12:00:00.000Z'),
         aiMessageCount: 2,
