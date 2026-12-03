@@ -21,6 +21,7 @@ import { CurrentUser } from '../auth/decorators/current-user.decorator';
 import { CurrentTenant } from '../auth/decorators/current-tenant.decorator';
 import { PERMISSIONS } from '../auth/constants/permissions.constant';
 import { hasFullAreaAccess } from '../auth/area-access.helper';
+import { resolveChatAreas } from '../auth/chat-access.helper';
 
 @Controller('agents')
 @UseGuards(JwtAuthGuard, PermissionsGuard)
@@ -32,17 +33,33 @@ export class AgentsController {
     @CurrentTenant() currentTenantId: string,
     @CurrentUser() user: any,
     @Query('tenantId') queryTenantId?: string,
+    @Query('scope') scope?: string,
   ) {
     const targetTenantId =
-      user.role === Role.SUPER_ADMIN && queryTenantId ? queryTenantId : currentTenantId;
+      user.role === Role.SUPER_ADMIN && queryTenantId
+        ? queryTenantId
+        : currentTenantId;
 
     if (user.role !== Role.SUPER_ADMIN && targetTenantId !== user.tenantId) {
-      throw new ForbiddenException('No autorizado para ver agentes de otra empresa');
+      throw new ForbiddenException(
+        'No autorizado para ver agentes de otra empresa',
+      );
+    }
+
+    // Selector del chat: solo las líneas cuyos chats el usuario puede ver
+    if (scope === 'chat') {
+      return this.agentsService.listAgentLines(
+        targetTenantId,
+        resolveChatAreas(user, PERMISSIONS.READ_CHATS),
+      );
     }
 
     // Operadores: solo las líneas de sus módulos, sin datos de configuración
     if (!hasFullAreaAccess(user.role)) {
-      return this.agentsService.listAgentLines(targetTenantId, user.areas ?? []);
+      return this.agentsService.listAgentLines(
+        targetTenantId,
+        user.areas ?? [],
+      );
     }
 
     return this.agentsService.listAgents(targetTenantId);
@@ -57,7 +74,9 @@ export class AgentsController {
     @Query('tenantId') queryTenantId?: string,
   ) {
     const targetTenantId =
-      user.role === Role.SUPER_ADMIN && queryTenantId ? queryTenantId : currentTenantId;
+      user.role === Role.SUPER_ADMIN && queryTenantId
+        ? queryTenantId
+        : currentTenantId;
     return this.agentsService.createAgent(targetTenantId, dto, user.id);
   }
 
@@ -71,8 +90,15 @@ export class AgentsController {
     @Query('tenantId') queryTenantId?: string,
   ) {
     const targetTenantId =
-      user.role === Role.SUPER_ADMIN && queryTenantId ? queryTenantId : currentTenantId;
-    return this.agentsService.updateAgent(targetTenantId, agentId, dto, user.id);
+      user.role === Role.SUPER_ADMIN && queryTenantId
+        ? queryTenantId
+        : currentTenantId;
+    return this.agentsService.updateAgent(
+      targetTenantId,
+      agentId,
+      dto,
+      user.id,
+    );
   }
 
   @RequirePermissions(PERMISSIONS.MANAGE_WHATSAPP_CONFIG)
@@ -85,8 +111,15 @@ export class AgentsController {
     @Query('tenantId') queryTenantId?: string,
   ) {
     const targetTenantId =
-      user.role === Role.SUPER_ADMIN && queryTenantId ? queryTenantId : currentTenantId;
-    return this.agentsService.updateWhatsAppConfig(targetTenantId, agentId, dto, user.id);
+      user.role === Role.SUPER_ADMIN && queryTenantId
+        ? queryTenantId
+        : currentTenantId;
+    return this.agentsService.updateWhatsAppConfig(
+      targetTenantId,
+      agentId,
+      dto,
+      user.id,
+    );
   }
 
   @RequirePermissions(PERMISSIONS.MANAGE_WHATSAPP_CONFIG)
@@ -98,7 +131,9 @@ export class AgentsController {
     @Query('tenantId') queryTenantId?: string,
   ) {
     const targetTenantId =
-      user.role === Role.SUPER_ADMIN && queryTenantId ? queryTenantId : currentTenantId;
+      user.role === Role.SUPER_ADMIN && queryTenantId
+        ? queryTenantId
+        : currentTenantId;
     return this.agentsService.deleteAgent(targetTenantId, agentId, user.id);
   }
 }

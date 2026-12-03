@@ -5,6 +5,11 @@ export const PERMISSIONS = {
   ACCESS_TECHNICAL_SERVICE: 'ACCESS_TECHNICAL_SERVICE',
   MANAGE_TECHNICAL_AI: 'MANAGE_TECHNICAL_AI',
 
+  // Módulo Contadores
+  ACCESS_ACCOUNTING_CHATS: 'ACCESS_ACCOUNTING_CHATS',
+  MANAGE_ACCOUNTING_CLIENTS: 'MANAGE_ACCOUNTING_CLIENTS',
+  MANAGE_ACCOUNTING_AI: 'MANAGE_ACCOUNTING_AI',
+
   // Conversaciones y Chat WhatsApp
   READ_CHATS: 'READ_CHATS',
   SEND_CHAT_MESSAGE: 'SEND_CHAT_MESSAGE',
@@ -31,14 +36,36 @@ export const PERMISSION_DEFINITIONS = [
   {
     code: PERMISSIONS.ACCESS_TECHNICAL_SERVICE,
     name: 'Acceso a Servicio Técnico',
-    description: 'Habilita el módulo de Servicio Técnico (Chats de IA y Tickets)',
+    description:
+      'Habilita el módulo de Servicio Técnico (Chats de IA y Tickets)',
     category: 'technical_service',
   },
   {
     code: PERMISSIONS.MANAGE_TECHNICAL_AI,
     name: 'Configurar y Entrenar IA Técnica',
-    description: 'Permite editar prompts, reglas, base de conocimiento y simular el agente de Servicio Técnico',
+    description:
+      'Permite editar prompts, reglas, base de conocimiento y simular el agente de Servicio Técnico',
     category: 'technical_service',
+  },
+  {
+    code: PERMISSIONS.ACCESS_ACCOUNTING_CHATS,
+    name: 'Chats de Contadores',
+    description: 'Permite ver y responder los chats de la línea de Contadores',
+    category: 'accounting',
+  },
+  {
+    code: PERMISSIONS.MANAGE_ACCOUNTING_CLIENTS,
+    name: 'Clientes Contadores',
+    description:
+      'Permite ver, importar, editar y desactivar los Clientes Contadores',
+    category: 'accounting',
+  },
+  {
+    code: PERMISSIONS.MANAGE_ACCOUNTING_AI,
+    name: 'Configurar y Entrenar IA Contadores',
+    description:
+      'Permite editar prompts, reglas, base de conocimiento y simular el agente de Contadores',
+    category: 'accounting',
   },
   {
     code: PERMISSIONS.READ_CHATS,
@@ -49,7 +76,8 @@ export const PERMISSION_DEFINITIONS = [
   {
     code: PERMISSIONS.SEND_CHAT_MESSAGE,
     name: 'Responder Chats de WhatsApp',
-    description: 'Permite responder manualmente a clientes desde la línea corporativa',
+    description:
+      'Permite responder manualmente a clientes desde la línea corporativa',
     category: 'chat',
   },
   {
@@ -85,13 +113,15 @@ export const PERMISSION_DEFINITIONS = [
   {
     code: PERMISSIONS.UPDATE_TICKET,
     name: 'Actualizar Tickets',
-    description: 'Permite cambiar estados, resoluciones y asociar órdenes de servicio',
+    description:
+      'Permite cambiar estados, resoluciones y asociar órdenes de servicio',
     category: 'tickets',
   },
   {
     code: PERMISSIONS.MANAGE_WHATSAPP_CONFIG,
     name: 'Configurar WhatsApp y Empresa',
-    description: 'Permite configurar credenciales de Meta Cloud API y sincronización ERP',
+    description:
+      'Permite configurar credenciales de Meta Cloud API y sincronización ERP',
     category: 'admin',
   },
   {
@@ -103,7 +133,8 @@ export const PERMISSION_DEFINITIONS = [
   {
     code: PERMISSIONS.VIEW_AUDIT_LOGS,
     name: 'Consultar Registros de Auditoría',
-    description: 'Permite auditar qué usuario realizó cada acción en el sistema',
+    description:
+      'Permite auditar qué usuario realizó cada acción en el sistema',
     category: 'admin',
   },
 ];
@@ -121,13 +152,26 @@ export const TECHNICAL_SERVICE_BUNDLE: PermissionCode[] = [
   PERMISSIONS.UPDATE_TICKET,
 ];
 
+export const ACCOUNTING_BUNDLE: PermissionCode[] = [
+  PERMISSIONS.ACCESS_ACCOUNTING_CHATS,
+  PERMISSIONS.MANAGE_ACCOUNTING_CLIENTS,
+  PERMISSIONS.MANAGE_ACCOUNTING_AI,
+];
+
+/** Permisos que habilitan configurar y entrenar la IA de algún módulo. */
+export const AI_TRAINING_PERMISSIONS: PermissionCode[] = [
+  PERMISSIONS.MANAGE_TECHNICAL_AI,
+  PERMISSIONS.MANAGE_ACCOUNTING_AI,
+];
+
 /**
- * Operador de módulo: trabaja chats y tickets de sus áreas asignadas.
- * No incluye configuración de IA (reservada a la administración).
+ * Operador de módulo: trabaja chats, tickets y clientes de sus áreas asignadas
+ * (las áreas siguen limitando qué ve). No incluye configuración de IA (reservada a la administración).
  */
-export const OPERATOR_BUNDLE: PermissionCode[] = TECHNICAL_SERVICE_BUNDLE.filter(
-  (code) => code !== PERMISSIONS.MANAGE_TECHNICAL_AI,
-);
+export const OPERATOR_BUNDLE: PermissionCode[] = [
+  ...TECHNICAL_SERVICE_BUNDLE,
+  ...ACCOUNTING_BUNDLE,
+].filter((code) => !AI_TRAINING_PERMISSIONS.includes(code));
 
 export const ROLE_DEFAULT_PERMISSIONS: Record<Role, PermissionCode[]> = {
   SUPER_ADMIN: Object.values(PERMISSIONS),

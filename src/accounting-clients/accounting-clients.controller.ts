@@ -18,6 +18,8 @@ import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { PermissionsGuard } from '../auth/guards/permissions.guard';
 import { AreaGuard } from '../auth/guards/area.guard';
 import { RequireArea } from '../auth/decorators/require-area.decorator';
+import { RequirePermissions } from '../auth/decorators/require-permissions.decorator';
+import { PERMISSIONS } from '../auth/constants/permissions.constant';
 import { CurrentTenant } from '../auth/decorators/current-tenant.decorator';
 import { CurrentUser } from '../auth/decorators/current-user.decorator';
 import { AccountingClientsService } from './accounting-clients.service';
@@ -42,6 +44,7 @@ interface UploadedExcelFile {
 @Controller('accounting-clients')
 @UseGuards(JwtAuthGuard, PermissionsGuard, AreaGuard)
 @RequireArea(AgentArea.ACCOUNTING)
+@RequirePermissions(PERMISSIONS.MANAGE_ACCOUNTING_CLIENTS)
 export class AccountingClientsController {
   constructor(
     private readonly accountingClientsService: AccountingClientsService,
