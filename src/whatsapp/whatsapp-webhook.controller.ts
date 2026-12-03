@@ -15,6 +15,7 @@ import { PrismaService } from '../prisma/prisma.service';
 import { ChatService } from '../chat/chat.service';
 import { ensureDefaultTechnicalAgent } from '../agents/agents.helper';
 import { MetaCloudApiService } from './providers/meta-cloud-api.service';
+import { mapInboundMessage } from './inbound-message.mapper';
 
 @Controller('whatsapp/webhook')
 export class WhatsAppWebhookController {
@@ -48,8 +49,12 @@ export class WhatsAppWebhookController {
       return res.status(HttpStatus.OK).send(challenge);
     }
 
-    this.logger.warn(`Intento de verificación de webhook no autorizado. Token recibido: ${token}`);
-    throw new ForbiddenException('Verificación de webhook fallida: token no coincide');
+    this.logger.warn(
+      `Intento de verificación de webhook no autorizado. Token recibido: ${token}`,
+    );
+    throw new ForbiddenException(
+      'Verificación de webhook fallida: token no coincide',
+    );
   }
 
   /**
@@ -95,7 +100,10 @@ export class WhatsAppWebhookController {
               }));
 
             if (tenant) {
-              const ensured = await ensureDefaultTechnicalAgent(this.prisma, tenant.id);
+              const ensured = await ensureDefaultTechnicalAgent(
+                this.prisma,
+                tenant.id,
+              );
               if (ensured) {
                 agent = { ...ensured, tenant };
               }
@@ -116,58 +124,48 @@ export class WhatsAppWebhookController {
             continue;
           }
 
-          // 2. Procesar mensajes entrantes (texto e imágenes)
+          // 2. Procesar mensajes entrantes (texto e imágenes; Contadores también documentos, audios y videos)
           const messages = value.messages ?? [];
           const contacts = value.contacts ?? [];
 
           for (const msg of messages) {
             const fromPhone = msg.from;
             const whatsappMessageId = msg.id;
-            const customerName = contacts.find((c: any) => c.wa_id === fromPhone)?.profile?.name;
+            const customerName = contacts.find(
+              (c: any) => c.wa_id === fromPhone,
+            )?.profile?.name;
 
             if (!fromPhone) continue;
 
-            if (msg.type === 'text') {
-              const text = msg.text?.body;
-              if (text) {
-                await this.chatService.handleIncomingCustomerMessage({
+            const mapped = mapInboundMessage(msg, agent?.area);
+            if (!mapped) {
+              this.logger.log(
+                `Mensaje de tipo no soportado por ahora (${msg.type}) de ${msg.from}`,
+              );
+              continue;
+            }
+
+            const downloaded = mapped.media
+              ? await this.metaCloudApiService.downloadMedia({
                   tenantId: tenant.id,
                   agentId: agent?.id,
-                  fromPhone,
-                  customerName,
-                  text,
-                  whatsappMessageId,
-                });
-              }
-              continue;
-            }
+                  mediaId: mapped.media.id,
+                  fallbackMimeType: mapped.media.fallbackMimeType,
+                })
+              : null;
 
-            if (msg.type === 'image') {
-              const mediaId = msg.image?.id;
-              const caption = msg.image?.caption?.trim();
-              const downloaded = mediaId
-                ? await this.metaCloudApiService.downloadMedia({
-                    tenantId: tenant.id,
-                    agentId: agent?.id,
-                    mediaId,
-                    fallbackMimeType: msg.image?.mime_type || 'image/jpeg',
-                  })
-                : null;
-
-              await this.chatService.handleIncomingCustomerMessage({
-                tenantId: tenant.id,
-                agentId: agent?.id,
-                fromPhone,
-                customerName,
-                text: caption || '[Imagen enviada por el cliente]',
-                whatsappMessageId,
-                mediaUrl: downloaded?.dataUrl,
-                mediaType: downloaded?.mimeType || msg.image?.mime_type || 'image/jpeg',
-              });
-              continue;
-            }
-
-            this.logger.log(`Mensaje de tipo no soportado por ahora (${msg.type}) de ${msg.from}`);
+            await this.chatService.handleIncomingCustomerMessage({
+              tenantId: tenant.id,
+              agentId: agent?.id,
+              fromPhone,
+              customerName,
+              text: mapped.text,
+              whatsappMessageId,
+              mediaUrl: downloaded?.dataUrl,
+              mediaType: mapped.media
+                ? downloaded?.mimeType || mapped.media.fallbackMimeType
+                : undefined,
+            });
           }
         }
       }
@@ -175,7 +173,10 @@ export class WhatsAppWebhookController {
       // Meta requiere respuesta 200 OK inmediata
       return res.status(HttpStatus.OK).send('EVENT_RECEIVED');
     } catch (error) {
-      this.logger.error(`Error procesando webhook de Meta: ${error.message}`, error.stack);
+      this.logger.error(
+        `Error procesando webhook de Meta: ${error.message}`,
+        error.stack,
+      );
       // Siempre retornamos 200 a Meta para evitar retries infinitos
       return res.status(HttpStatus.OK).send('EVENT_RECEIVED');
     }

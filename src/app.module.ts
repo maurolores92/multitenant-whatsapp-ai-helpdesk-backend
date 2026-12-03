@@ -15,10 +15,14 @@ import { AiTrainingModule } from './ai-training/ai-training.module';
 import { UsersModule } from './users/users.module';
 import { ErpSyncModule } from './erp-sync/erp-sync.module';
 import { AgentsModule } from './agents/agents.module';
+import { AccountingClientsModule } from './accounting-clients/accounting-clients.module';
+import { ScheduleModule } from '@nestjs/schedule';
+import { AccountingOutreachModule } from './accounting-outreach/accounting-outreach.module';
 
 @Module({
   imports: [
     ConfigModule.forRoot({ isGlobal: true }),
+    ScheduleModule.forRoot(),
     PrismaModule,
     AuditModule,
     AuthModule,
@@ -32,9 +36,10 @@ import { AgentsModule } from './agents/agents.module';
     UsersModule,
     ErpSyncModule,
     AgentsModule,
+    AccountingClientsModule,
+    AccountingOutreachModule,
   ],
   controllers: [AppController],
   providers: [AppService],
 })
 export class AppModule {}
-

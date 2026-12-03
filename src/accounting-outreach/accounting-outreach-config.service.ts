@@ -1,0 +1,134 @@
+import {
+  BadRequestException,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
+import { AgentArea, Prisma } from '@prisma/client';
+import { PrismaService } from '../prisma/prisma.service';
+import { AuditService } from '../audit/audit.service';
+import { OutreachMessages, parseOutreachMessages } from './outreach-messages';
+import { UpdateOutreachConfigDto } from './dto/update-outreach-config.dto';
+
+const DEFAULT_CONFIG = {
+  isEnabled: false,
+  firstSendDay: 1,
+  sendDays: 4,
+  sendTimes: ['09:00', '17:00'],
+  lastRunAt: null,
+  lastRunSummary: null,
+};
+
+/** Horarios sin repetir y en orden; la campaña tiene que terminar dentro del mes (hasta el día 28). */
+const normalizeSchedule = (dto: UpdateOutreachConfigDto) => {
+  const sendTimes = [...new Set(dto.sendTimes)].sort();
+  if (sendTimes.length !== dto.sendTimes.length) {
+    throw new BadRequestException('Hay horarios de envío repetidos');
+  }
+  const lastDay = dto.firstSendDay + dto.sendDays - 1;
+  if (lastDay > 28) {
+    throw new BadRequestException(
+      `La campaña terminaría el día ${lastDay}: debe terminar a más tardar el día 28`,
+    );
+  }
+  return sendTimes;
+};
+
+/** Para activar los envíos, cada mensaje que el sistema puede mandar tiene que estar completo. */
+const assertReadyToEnable = (
+  dto: UpdateOutreachConfigDto,
+  messages: OutreachMessages,
+) => {
+  const problems: string[] = [];
+  if (!messages.initial.templateName)
+    problems.push('la plantilla de Meta del mensaje inicial');
+  const levels = dto.sendDays - 1;
+  for (let level = 1; level <= levels; level += 1) {
+    if (!messages.insistences[level - 1]?.templateName)
+      problems.push(`la plantilla de Meta de la insistencia nivel ${level}`);
+  }
+  if (!messages.final.body.trim()) problems.push('el texto del mensaje final');
+
+  if (problems.length > 0) {
+    throw new BadRequestException(
+      `Para activar los envíos falta completar: ${problems.join(', ')}`,
+    );
+  }
+};
+
+/**
+ * Configuración de los envíos programados de un módulo de Contadores (días, horas, insistencias y textos).
+ */
+@Injectable()
+export class AccountingOutreachConfigService {
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly auditService: AuditService,
+  ) {}
+
+  async getConfig(tenantId: string, agentId: string) {
+    await this.findAccountingAgent(tenantId, agentId);
+    const config = await this.prisma.accountingOutreachConfig.findUnique({
+      where: { agentId },
+    });
+    if (!config)
+      return {
+        agentId,
+        ...DEFAULT_CONFIG,
+        messages: parseOutreachMessages({}),
+      };
+    return { ...config, messages: parseOutreachMessages(config.messages) };
+  }
+
+  async updateConfig(
+    tenantId: string,
+    agentId: string,
+    dto: UpdateOutreachConfigDto,
+    userId?: string,
+  ) {
+    await this.findAccountingAgent(tenantId, agentId);
+    const messages = parseOutreachMessages(dto.messages);
+    const sendTimes = normalizeSchedule(dto);
+    const insistences = messages.insistences.slice(0, dto.sendDays - 1);
+    if (dto.isEnabled) assertReadyToEnable(dto, messages);
+
+    const data = {
+      isEnabled: dto.isEnabled,
+      firstSendDay: dto.firstSendDay,
+      sendDays: dto.sendDays,
+      sendTimes,
+      messages: {
+        ...messages,
+        insistences,
+      } as unknown as Prisma.InputJsonValue,
+    };
+    const config = await this.prisma.accountingOutreachConfig.upsert({
+      where: { agentId },
+      update: data,
+      create: { tenantId, agentId, ...data },
+    });
+
+    await this.auditService.log({
+      tenantId,
+      userId,
+      action: 'ACCOUNTING_OUTREACH_CONFIG_UPDATED',
+      entity: 'AccountingOutreachConfig',
+      entityId: config.id,
+      payload: { ...data, messages: undefined },
+    });
+    return { ...config, messages: { ...messages, insistences } };
+  }
+
+  private async findAccountingAgent(tenantId: string, agentId: string) {
+    const agent = await this.prisma.whatsAppAgent.findFirst({
+      where: { id: agentId, tenantId },
+      select: { id: true, area: true },
+    });
+    if (!agent) throw new NotFoundException('Módulo no encontrado');
+    if (agent.area !== AgentArea.ACCOUNTING) {
+      throw new BadRequestException(
+        'Los envíos programados son solo del módulo Contadores',
+      );
+    }
+    return agent;
+  }
+}

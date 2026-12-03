@@ -149,6 +149,7 @@ model Tenant {
   erpIntegration     ErpIntegration?
   problemTypes       ProblemType[]
   whatsappAgents     WhatsAppAgent[]
+  accountingClients  AccountingClient[]
 
   @@map("tenants")
 }
@@ -188,6 +189,8 @@ model WhatsAppAgent {
   aiRules            AiRule[]
   aiKnowledgeItems   AiKnowledgeItem[]
   aiTrainingExamples AiTrainingExample[]
+
+  accountingOutreachConfig AccountingOutreachConfig?
 
   @@unique([tenantId, code])
   @@index([tenantId, area, isActive])
@@ -595,4 +598,54 @@ model ProblemType {
   @@index([tenantId, externalCode])
   @@index([tenantId, isActive])
   @@map("problem_types")
+}
+
+/// Clientes del módulo Contadores: destinatarios de los envíos mensuales por WhatsApp.
+/// La IA no conversa con ellos: el sistema decide cuándo enviar las plantillas definidas.
+model AccountingClient {
+  id       String @id @default(uuid())
+  tenantId String
+  tenant   Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  name     String
+  phone    String // Normalizado E.164 (ej. +5491112345678)
+  notes    String? @db.Text
+  isActive Boolean @default(true) // Inactivo: no recibe mensajes
+
+  aiMessageCount  Int       @default(0) // Total de mensajes enviados por el sistema
+  unansweredCount Int       @default(0) // Envíos sin respuesta en el ciclo actual (define la plantilla de insistencia)
+  hasReplied      Boolean   @default(false) // Respondió en el ciclo actual
+  lastAiMessageAt DateTime? // Último mensaje enviado por el sistema
+  lastReplyAt     DateTime? // Última respuesta del cliente
+  cycleMonth      String? // Mes del ciclo actual (aaaa-mm, hora argentina). Al cambiar de mes se reinicia el seguimiento
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([tenantId, phone])
+  @@index([tenantId, hasReplied])
+  @@index([tenantId, isActive])
+  @@map("accounting_clients")
+}
+
+/// Envíos programados del módulo Contadores (uno por línea/módulo). Solo reglas: la IA no genera texto.
+model AccountingOutreachConfig {
+  id       String        @id @default(uuid())
+  tenantId String
+  agentId  String        @unique
+  agent    WhatsAppAgent @relation(fields: [agentId], references: [id], onDelete: Cascade)
+
+  isEnabled              Boolean   @default(false)
+  firstSendDay           Int       @default(1) // Día del mes en que empieza la campaña (1-28)
+  sendDays               Int       @default(4) // Días seguidos de campaña: día 1 = inicial, día N = insistencia N-1
+  sendTimes              String[]  @default(["09:00", "17:00"]) // Horarios de envío de cada día, hora argentina HH:mm
+  messages               Json      @default("{}") // { initial, insistences[], final }
+  lastRunAt              DateTime? // Última ejecución con envíos o error
+  lastRunSummary         String? // Resultado de esa ejecución (ej. "12 enviados" o el error de Meta)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([tenantId])
+  @@map("accounting_outreach_configs")
 }

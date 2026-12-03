@@ -1,0 +1,132 @@
+import { Injectable, Logger } from '@nestjs/common';
+import { Cron } from '@nestjs/schedule';
+import { AccountingOutreachConfig, AgentArea } from '@prisma/client';
+import { PrismaService } from '../prisma/prisma.service';
+import { ArgentinaClock, readArgentinaClock } from './argentina-clock';
+import { decideOutreach } from './outreach-schedule.policy';
+import {
+  OutreachTemplateMessage,
+  parseOutreachMessages,
+  pickInsistenceMessage,
+} from './outreach-messages';
+import { AccountingOutreachSenderService } from './accounting-outreach-sender.service';
+
+/** Tope de envíos por módulo en cada ejecución (cada 5 minutos) para no saturar la línea. */
+export const MAX_SENDS_PER_RUN = 40;
+
+/**
+ * Envíos programados de Contadores. Cada 5 minutos (hora argentina):
+ * 1. Al cambiar de mes reinicia "Respondió" y "Sin respuesta" de todos los clientes (sin historial).
+ * 2. Para cada módulo con envíos activos, en cada horario de los días de campaña manda a quien no
+ *    respondió el mensaje del día: inicial el primero, luego insistencia nivel 1, 2, 3...
+ */
+@Injectable()
+export class AccountingOutreachScheduler {
+  private readonly logger = new Logger(AccountingOutreachScheduler.name);
+  private isRunning = false;
+
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly sender: AccountingOutreachSenderService,
+  ) {}
+
+  @Cron('*/5 * * * *', { name: 'accounting-outreach' })
+  async handleTick() {
+    if (this.isRunning) return;
+    this.isRunning = true;
+    try {
+      await this.runOnce(new Date());
+    } catch (error) {
+      this.logger.error(
+        `Error en envíos programados de Contadores: ${(error as Error).message}`,
+      );
+    } finally {
+      this.isRunning = false;
+    }
+  }
+
+  async runOnce(now: Date) {
+    const clock = readArgentinaClock(now);
+    await this.resetMonthlyCycle(clock.monthKey);
+
+    const configs = await this.prisma.accountingOutreachConfig.findMany({
+      where: {
+        isEnabled: true,
+        agent: { isActive: true, area: AgentArea.ACCOUNTING },
+      },
+    });
+    for (const config of configs) {
+      await this.runForConfig(config, clock);
+    }
+  }
+
+  private async resetMonthlyCycle(monthKey: string) {
+    const { count } = await this.prisma.accountingClient.updateMany({
+      where: { OR: [{ cycleMonth: null }, { cycleMonth: { not: monthKey } }] },
+      data: { hasReplied: false, unansweredCount: 0, cycleMonth: monthKey },
+    });
+    if (count > 0)
+      this.logger.log(
+        `Nuevo ciclo ${monthKey}: seguimiento reiniciado para ${count} clientes`,
+      );
+  }
+
+  private async runForConfig(
+    config: AccountingOutreachConfig,
+    clock: ArgentinaClock,
+  ) {
+    const messages = parseOutreachMessages(config.messages);
+    const candidates = await this.prisma.accountingClient.findMany({
+      where: {
+        tenantId: config.tenantId,
+        isActive: true,
+        hasReplied: false,
+        cycleMonth: clock.monthKey,
+      },
+      orderBy: { lastAiMessageAt: { sort: 'asc', nulls: 'first' } },
+    });
+
+    let sent = 0;
+    for (const client of candidates) {
+      if (sent >= MAX_SENDS_PER_RUN) break;
+      const decision = decideOutreach(config, client, clock);
+      if (!decision) continue;
+
+      const message: OutreachTemplateMessage | null =
+        decision.kind === 'INITIAL'
+          ? messages.initial
+          : pickInsistenceMessage(messages, decision.insistenceNumber);
+      if (!message?.templateName) {
+        return this.saveRunSummary(
+          config.id,
+          sent,
+          'Falta configurar la plantilla de Meta del mensaje a enviar',
+        );
+      }
+
+      const result = await this.sender.sendTemplate(config, client, message);
+      if (!result.ok) {
+        // Un error de Meta suele ser de configuración (plantilla, token): se corta para no repetirlo en cada cliente
+        return this.saveRunSummary(
+          config.id,
+          sent,
+          `Meta rechazó el envío a ${client.name}: ${result.error}`,
+        );
+      }
+      sent += 1;
+    }
+
+    if (sent > 0) await this.saveRunSummary(config.id, sent);
+  }
+
+  private async saveRunSummary(configId: string, sent: number, error?: string) {
+    const summary = error
+      ? `${sent} enviados. Error: ${error}`
+      : `${sent} enviados`;
+    await this.prisma.accountingOutreachConfig.update({
+      where: { id: configId },
+      data: { lastRunAt: new Date(), lastRunSummary: summary.slice(0, 500) },
+    });
+    if (error) this.logger.warn(`[Contadores] ${summary}`);
+  }
+}

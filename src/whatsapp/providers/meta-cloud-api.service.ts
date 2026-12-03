@@ -182,4 +182,49 @@ export class MetaCloudApiService implements IWhatsAppProvider {
       };
     }
   }
+
+  /**
+   * Envía una plantilla aprobada por Meta (obligatoria para iniciar conversaciones o escribir fuera de la
+   * ventana de 24 h). A diferencia de sendTextMessage, informa el fallo real para no contarlo como enviado.
+   */
+  async sendTemplateMessage(params: {
+    tenantId: string;
+    agentId?: string;
+    to: string;
+    templateName: string;
+    languageCode: string;
+    bodyParameters?: string[];
+  }): Promise<{ ok: true; whatsappMessageId: string } | { ok: false; error: string }> {
+    const { tenantId, agentId, to, templateName, languageCode, bodyParameters = [] } = params;
+    const { phoneNumberId, accessToken } = await this.resolveCredentials(tenantId, agentId);
+    if (!phoneNumberId || !accessToken) {
+      return { ok: false, error: 'La línea de WhatsApp del módulo no está configurada' };
+    }
+
+    const body = {
+      messaging_product: 'whatsapp',
+      to: to.replace(/\D/g, ''),
+      type: 'template',
+      template: {
+        name: templateName,
+        language: { code: languageCode },
+        ...(bodyParameters.length > 0
+          ? { components: [{ type: 'body', parameters: bodyParameters.map((text) => ({ type: 'text', text })) }] }
+          : {}),
+      },
+    };
+
+    try {
+      const response = await firstValueFrom(
+        this.httpService.post(`${this.graphUrl}/${this.apiVersion}/${phoneNumberId}/messages`, body, {
+          headers: { Authorization: `Bearer ${accessToken}`, 'Content-Type': 'application/json' },
+        }),
+      );
+      return { ok: true, whatsappMessageId: response.data?.messages?.[0]?.id || `meta_${Date.now()}` };
+    } catch (error) {
+      const metaError = error.response?.data?.error?.message || error.message;
+      this.logger.warn(`[Meta Cloud API] Plantilla '${templateName}' no enviada a ${to}: ${metaError}`);
+      return { ok: false, error: String(metaError) };
+    }
+  }
 }

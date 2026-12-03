@@ -17,6 +17,7 @@ import { resolveTenantAgent } from '../agents/agents.helper';
 import { canAccessArea, resolveRecordArea, resolveUserAreas } from '../auth/area-access.helper';
 import { ConversationQueryService } from './services/conversation-query.service';
 import { hasConversationMemory } from '../agents/conversation-memory.policy';
+import { AccountingReplyService } from '../accounting-outreach/accounting-reply.service';
 
 @Injectable()
 export class ChatService {
@@ -31,6 +32,8 @@ export class ChatService {
     @Inject(forwardRef(() => AiSupportService))
     private readonly aiSupportService: AiSupportService,
     private readonly conversationQuery: ConversationQueryService,
+    @Inject(forwardRef(() => AccountingReplyService))
+    private readonly accountingReply: AccountingReplyService,
   ) {}
 
   /**
@@ -189,6 +192,14 @@ export class ChatService {
         body: text,
         link: `/chat/${conversation.id}`,
       });
+    }
+
+    // 7a. Contadores: la IA no conversa; solo se registra la respuesta (y el mensaje final del mes)
+    if (resolvedAgent?.area === AgentArea.ACCOUNTING) {
+      void this.accountingReply
+        .handleReply({ tenantId, agentId: resolvedAgent.id, phone: customer.phone })
+        .catch((err) => this.logger.error(`Error registrando respuesta de Contadores: ${err.message}`, err.stack));
+      return { customer, conversation, message };
     }
 
     // 7. Si la conversación está en manos del Bot IA, programar triaje/respuesta sin bloquear el webhook de Meta

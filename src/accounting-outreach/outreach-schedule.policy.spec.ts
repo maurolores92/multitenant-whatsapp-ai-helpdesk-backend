@@ -1,0 +1,102 @@
+import { readArgentinaClock } from './argentina-clock';
+import {
+  decideOutreach,
+  OutreachClientState,
+  OutreachScheduleSettings,
+} from './outreach-schedule.policy';
+
+/** Campaña del 1 al 4 del mes, a las 09:00 y a las 17:00 */
+const SETTINGS: OutreachScheduleSettings = {
+  firstSendDay: 1,
+  sendDays: 4,
+  sendTimes: ['09:00', '17:00'],
+};
+
+const CLIENT: OutreachClientState = {
+  isActive: true,
+  hasReplied: false,
+  lastAiMessageAt: null,
+  cycleMonth: '2026-12',
+};
+
+/** Hora argentina -> instante UTC (AR = UTC-3) */
+const ar = (day: number, hour: number, minute = 0) =>
+  new Date(Date.UTC(2026, 11, day, hour + 3, minute));
+
+const decideAt = (client: OutreachClientState, date: Date) =>
+  decideOutreach(SETTINGS, client, readArgentinaClock(date));
+
+describe('decideOutreach', () => {
+  it('debe enviar el mensaje inicial el primer día a partir del primer horario', () => {
+    const before = decideAt(CLIENT, ar(1, 8, 59));
+    const atNine = decideAt(CLIENT, ar(1, 9));
+
+    expect(before).toBeNull();
+    expect(atNine).toEqual({ kind: 'INITIAL' });
+  });
+
+  it('debe volver a escribir el mismo día en el segundo horario si no respondió', () => {
+    const sentAtNine = { ...CLIENT, lastAiMessageAt: ar(1, 9, 2) };
+
+    const atNoon = decideAt(sentAtNine, ar(1, 12));
+    const atFive = decideAt(sentAtNine, ar(1, 17));
+
+    expect(atNoon).toBeNull();
+    expect(atFive).toEqual({ kind: 'INITIAL' });
+  });
+
+  it('no debe repetir el envío dentro del mismo horario', () => {
+    const sentAtFive = { ...CLIENT, lastAiMessageAt: ar(1, 17, 1) };
+
+    const result = decideAt(sentAtFive, ar(1, 23));
+
+    expect(result).toBeNull();
+  });
+
+  it('debe enviar la insistencia del nivel que corresponde a cada día de campaña', () => {
+    const sentYesterday = (day: number) => ({
+      ...CLIENT,
+      lastAiMessageAt: ar(day - 1, 17),
+    });
+
+    const levels = [2, 3, 4].map((day) =>
+      decideAt(sentYesterday(day), ar(day, 9)),
+    );
+
+    expect(levels).toEqual([
+      { kind: 'INSISTENCE', insistenceNumber: 1 },
+      { kind: 'INSISTENCE', insistenceNumber: 2 },
+      { kind: 'INSISTENCE', insistenceNumber: 3 },
+    ]);
+  });
+
+  it('no debe escribir antes ni después de los días de campaña', () => {
+    const settings = { ...SETTINGS, firstSendDay: 3 };
+
+    const before = decideOutreach(
+      settings,
+      CLIENT,
+      readArgentinaClock(ar(2, 10)),
+    );
+    const after = decideOutreach(
+      settings,
+      CLIENT,
+      readArgentinaClock(ar(7, 10)),
+    );
+
+    expect(before).toBeNull();
+    expect(after).toBeNull();
+  });
+
+  it('no debe escribirle a inactivos, a quienes ya respondieron ni a clientes de otro ciclo', () => {
+    const clients = [
+      { ...CLIENT, isActive: false },
+      { ...CLIENT, hasReplied: true },
+      { ...CLIENT, cycleMonth: '2026-11' },
+    ];
+
+    const result = clients.map((client) => decideAt(client, ar(2, 10)));
+
+    expect(result).toEqual([null, null, null]);
+  });
+});
