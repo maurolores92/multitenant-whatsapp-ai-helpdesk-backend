@@ -3,6 +3,7 @@ import { PrismaService } from '../prisma/prisma.service';
 import { AuditService } from '../audit/audit.service';
 import { NotificationsService } from '../notifications/notifications.service';
 import {
+  AgentArea,
   TicketStatus,
   ServiceType,
   TicketPriority,
@@ -10,6 +11,10 @@ import {
   TicketReason,
 } from '@prisma/client';
 import { UpdateTicketDto } from './dto/update-ticket.dto';
+import { buildAgentAreaFilter } from '../auth/area-access.helper';
+
+/** Solo tickets de las líneas de WhatsApp de Soporte Técnico (o históricos sin línea). */
+const TECHNICAL_TICKETS_FILTER = buildAgentAreaFilter([AgentArea.TECHNICAL_SERVICE]);
 
 @Injectable()
 export class TicketsService {
@@ -64,6 +69,7 @@ export class TicketsService {
     return this.prisma.ticket.findMany({
       where: {
         tenantId,
+        ...TECHNICAL_TICKETS_FILTER,
         ...(status ? { status } : {}),
         ...(serviceType ? { serviceType } : {}),
         ...(reason ? { reason } : {}),
@@ -89,8 +95,8 @@ export class TicketsService {
    * Obtiene el detalle de un ticket específico
    */
   async getTicketById(tenantId: string, id: string) {
-    const ticket = await this.prisma.ticket.findUnique({
-      where: { id },
+    const ticket = await this.prisma.ticket.findFirst({
+      where: { id, ...TECHNICAL_TICKETS_FILTER },
       include: {
         customer: {
           include: { equipments: true },
@@ -191,8 +197,8 @@ export class TicketsService {
   }) {
     const { tenantId, ticketId, serviceOrderNumber, customMessage, actorUserId } = params;
 
-    const ticket = await this.prisma.ticket.findUnique({
-      where: { id: ticketId },
+    const ticket = await this.prisma.ticket.findFirst({
+      where: { id: ticketId, ...TECHNICAL_TICKETS_FILTER },
       include: {
         customer: true,
         equipment: true,

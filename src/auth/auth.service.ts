@@ -1,18 +1,12 @@
-import {
-  Injectable,
-  ConflictException,
-  UnauthorizedException,
-  BadRequestException,
-  ForbiddenException,
-} from '@nestjs/common';
+import { Injectable, UnauthorizedException } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
 import * as bcrypt from 'bcryptjs';
 import { PrismaService } from '../prisma/prisma.service';
 import { AuditService } from '../audit/audit.service';
-import { RegisterTenantDto } from './dto/register-tenant.dto';
 import { LoginDto } from './dto/login.dto';
 import { Role } from '@prisma/client';
 import { getPrimaryTenant, resolveEffectivePermissions } from './permissions.helper';
+import { resolveUserAreas } from './area-access.helper';
 
 @Injectable()
 export class AuthService {
@@ -21,15 +15,6 @@ export class AuthService {
     private readonly jwtService: JwtService,
     private readonly auditService: AuditService,
   ) {}
-
-  /**
-   * Registro de nuevas empresas deshabilitado (modo empresa única HelpCopies SRL)
-   */
-  async registerTenant(_dto: RegisterTenantDto, _ipAddress?: string) {
-    throw new ForbiddenException(
-      'El sistema opera en modo empresa única (HelpCopies SRL). No está permitido registrar nuevas empresas.',
-    );
-  }
 
   /**
    * Inicio de sesión de un operador o administrador
@@ -90,6 +75,7 @@ export class AuthService {
         name: user.name,
         email: user.email,
         role: user.role,
+        areas: resolveUserAreas(user),
         tenantId: effectiveTenantId,
       },
       tenant: effectiveTenant
@@ -141,6 +127,7 @@ export class AuthService {
         name: user.name,
         email: user.email,
         role: user.role,
+        areas: resolveUserAreas(user),
         tenantId: effectiveTenantId,
       },
       tenant: effectiveTenant,

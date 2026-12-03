@@ -8,7 +8,13 @@ import { Server, Socket } from 'socket.io';
 import { Logger } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
 import { ConfigService } from '@nestjs/config';
+import { AgentArea } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
+import { resolveUserAreas } from '../auth/area-access.helper';
+import { getPrimaryTenant } from '../auth/permissions.helper';
+
+/** Sala de un módulo dentro de una empresa: solo la reciben los usuarios con acceso a esa área. */
+const areaRoom = (tenantId: string, area: AgentArea) => `tenant_${tenantId}_area_${area}`;
 
 @WebSocketGateway({
   cors: {
@@ -63,8 +69,8 @@ export class EventsGateway implements OnGatewayConnection, OnGatewayDisconnect {
         }
       }
 
-      // 3. Fallback de desarrollo si el token es demo o si no hay token aún
-      if (!user) {
+      // 3. Fallback de desarrollo si el token es demo o si no hay token aún (nunca en producción)
+      if (!user && process.env.NODE_ENV !== 'production') {
         user = await this.prisma.user.findFirst({
           where: { isActive: true },
           include: { tenant: true },
@@ -93,6 +99,13 @@ export class EventsGateway implements OnGatewayConnection, OnGatewayDisconnect {
       if (user.tenantId) {
         const tenantRoom = `tenant_${user.tenantId}`;
         await client.join(tenantRoom);
+      }
+
+      // Salas por módulo: el operador solo escucha chats y avisos de sus áreas asignadas
+      const areaTenantId =
+        user.tenantId ?? (user.role === 'SUPER_ADMIN' ? (await getPrimaryTenant(this.prisma))?.id : null);
+      if (areaTenantId) {
+        await client.join(resolveUserAreas(user).map((area) => areaRoom(areaTenantId, area)));
       }
 
       if (user.role === 'SUPER_ADMIN') {
@@ -128,6 +141,15 @@ export class EventsGateway implements OnGatewayConnection, OnGatewayDisconnect {
    */
   emitToTenant(tenantId: string, event: string, payload: any) {
     const room = `tenant_${tenantId}`;
+    this.server.to(room).emit(event, payload);
+    this.logger.debug(`[WS Emit -> ${room}] Event: ${event}`);
+  }
+
+  /**
+   * Emite un evento solo a los usuarios de la empresa con acceso al módulo (área) indicado
+   */
+  emitToArea(tenantId: string, area: AgentArea, event: string, payload: any) {
+    const room = areaRoom(tenantId, area);
     this.server.to(room).emit(event, payload);
     this.logger.debug(`[WS Emit -> ${room}] Event: ${event}`);
   }

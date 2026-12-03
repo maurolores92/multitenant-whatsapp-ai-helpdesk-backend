@@ -22,7 +22,10 @@ import {
   resolveGeminiModel,
   TICKET_ESCALATION_PROTOCOL,
 } from '../ai/ai-prompt.helper';
-import { resolveTenantAgent } from '../agents/agents.helper';
+import { resolveTrainingAgent } from '../agents/training-agent.resolver';
+import { hasConversationMemory } from '../agents/conversation-memory.policy';
+import { usesTechnicalSupportTools } from '../ai/technical-support-tools.policy';
+import { buildModuleConversationContext, generateModuleAiReply } from '../ai/module-ai.helper';
 
 export interface AgentScopeOptions {
   agentId?: string;
@@ -52,7 +55,7 @@ export class AiTrainingService {
       throw new NotFoundException('Compañía no encontrada');
     }
 
-    const agent = await resolveTenantAgent(this.prisma, tenantId, scope);
+    const agent = await resolveTrainingAgent(this.prisma, tenantId, scope);
     if (!agent) {
       throw new NotFoundException('Agente de WhatsApp no encontrado');
     }
@@ -113,7 +116,7 @@ export class AiTrainingService {
       throw new NotFoundException('Compañía no encontrada');
     }
 
-    const agent = await resolveTenantAgent(this.prisma, tenantId, scope);
+    const agent = await resolveTrainingAgent(this.prisma, tenantId, scope);
     if (!agent) {
       throw new NotFoundException('Agente de WhatsApp no encontrado');
     }
@@ -185,7 +188,7 @@ export class AiTrainingService {
   // ========================================================
 
   async getRules(tenantId: string, scope?: AgentScopeOptions) {
-    const agent = await resolveTenantAgent(this.prisma, tenantId, scope);
+    const agent = await resolveTrainingAgent(this.prisma, tenantId, scope);
     return this.prisma.aiRule.findMany({
       where: { tenantId, ...(agent ? { agentId: agent.id } : {}) },
       orderBy: [{ priority: 'asc' }, { createdAt: 'desc' }],
@@ -198,7 +201,7 @@ export class AiTrainingService {
     currentUserId?: string,
     scope?: AgentScopeOptions,
   ) {
-    const agent = await resolveTenantAgent(this.prisma, tenantId, scope);
+    const agent = await resolveTrainingAgent(this.prisma, tenantId, scope);
     const rule = await this.prisma.aiRule.create({
       data: {
         tenantId,
@@ -281,7 +284,7 @@ export class AiTrainingService {
   // ========================================================
 
   async getKnowledgeItems(tenantId: string, scope?: AgentScopeOptions) {
-    const agent = await resolveTenantAgent(this.prisma, tenantId, scope);
+    const agent = await resolveTrainingAgent(this.prisma, tenantId, scope);
     return this.prisma.aiKnowledgeItem.findMany({
       where: { tenantId, ...(agent ? { agentId: agent.id } : {}) },
       orderBy: { createdAt: 'desc' },
@@ -294,7 +297,7 @@ export class AiTrainingService {
     currentUserId?: string,
     scope?: AgentScopeOptions,
   ) {
-    const agent = await resolveTenantAgent(this.prisma, tenantId, scope);
+    const agent = await resolveTrainingAgent(this.prisma, tenantId, scope);
     const item = await this.prisma.aiKnowledgeItem.create({
       data: {
         tenantId,
@@ -375,7 +378,7 @@ export class AiTrainingService {
   // ========================================================
 
   async getExamples(tenantId: string, scope?: AgentScopeOptions) {
-    const agent = await resolveTenantAgent(this.prisma, tenantId, scope);
+    const agent = await resolveTrainingAgent(this.prisma, tenantId, scope);
     return this.prisma.aiTrainingExample.findMany({
       where: { tenantId, ...(agent ? { agentId: agent.id } : {}) },
       orderBy: { createdAt: 'desc' },
@@ -388,7 +391,7 @@ export class AiTrainingService {
     currentUserId?: string,
     scope?: AgentScopeOptions,
   ) {
-    const agent = await resolveTenantAgent(this.prisma, tenantId, scope);
+    const agent = await resolveTrainingAgent(this.prisma, tenantId, scope);
     const example = await this.prisma.aiTrainingExample.create({
       data: {
         tenantId,
@@ -465,7 +468,7 @@ export class AiTrainingService {
       throw new NotFoundException('Compañía no encontrada');
     }
 
-    const resolvedAgent = await resolveTenantAgent(this.prisma, tenantId, scope);
+    const resolvedAgent = await resolveTrainingAgent(this.prisma, tenantId, scope);
     const agent = resolvedAgent
       ? await this.prisma.whatsAppAgent.findUnique({
           where: { id: resolvedAgent.id },
@@ -485,20 +488,22 @@ export class AiTrainingService {
         })
       : null;
 
+    // Solo Soporte Técnico usa el catálogo de problemas del ERP, equipos, clientes y tickets
+    const isTechnical = usesTechnicalSupportTools(agent?.area);
     const effectiveContext = {
       name: tenant.name,
       aiSystemPrompt: agent?.aiSystemPrompt ?? tenant.aiSystemPrompt,
       aiRules: agent?.aiRules ?? [],
       aiKnowledgeItems: agent?.aiKnowledgeItems ?? [],
       aiTrainingExamples: agent?.aiTrainingExamples ?? [],
-      problemTypes: tenant.problemTypes,
+      problemTypes: isTechnical ? tenant.problemTypes : [],
     };
 
-    const isTechnicalService = agent?.area === AgentArea.TECHNICAL_SERVICE;
+    const hasMemory = hasConversationMemory(agent?.area);
     const contextHours = agent?.aiContextHours ?? 24;
     const cutoffMs = Date.now() - contextHours * 60 * 60 * 1000;
 
-    const validHistory = isTechnicalService
+    const validHistory = hasMemory
       ? history
           .filter((item) => {
             if (!item.timestamp) return true;
@@ -510,7 +515,7 @@ export class AiTrainingService {
 
     const recentMessages = validHistory.map((item) => ({
       senderType: item.sender === 'user' ? SenderType.CUSTOMER : SenderType.BOT,
-      content: item.text.replace(/\n*\[Simulación de Ticket IA\]:[\s\S]*$/m, '').trim(),
+      content: item.text.replace(/\n*\[Simulación de (?:Ticket IA|Derivación)\]:[\s\S]*$/m, '').trim(),
     }));
 
     const imageParts = extractImagePartsFromMessages(
@@ -546,95 +551,118 @@ export class AiTrainingService {
 
     if (apiKey && apiKey !== 'your-gemini-api-key') {
       try {
-        const client = new GoogleGenAI({ apiKey });
-        const customerHistoryTexts = recentMessages
-          .filter((m) => m.senderType === SenderType.CUSTOMER)
-          .slice(-3)
-          .map((m) => m.content);
-        const prematched = await prelookupEquipmentsFromTexts(this.prisma, tenant.id, [
-          effectiveMessage,
-          ...customerHistoryTexts,
-        ]);
-        const uniquePreMatch = prematched.length === 1 ? prematched[0] : undefined;
+        if (!isTechnical) {
+          const reply = await generateModuleAiReply({
+            apiKey,
+            preferredModel: model,
+            systemInstruction: buildTenantAiSystemInstructions(effectiveContext, {
+              latestMessage: effectiveMessage,
+            }),
+            userContext: buildModuleConversationContext({
+              contactName: 'Cliente Simulador',
+              recentMessages,
+              latestMessage: effectiveMessage,
+            }),
+            temperature,
+          });
+          model = reply.modelUsed;
+          responseText = reply.handoffReason
+            ? `${reply.replyText}
 
-        const userContext = buildCustomerConversationContext({
-          customerName: uniquePreMatch?.customer?.name || 'Cliente Simulador',
-          customerExternalCode: uniquePreMatch?.codClient || uniquePreMatch?.customer?.externalCode || null,
-          equipments: prematched.map((m) => ({
-            id: m.equipmentId,
-            name: m.name,
-            brand: m.brand,
-            model: m.model,
-            serialNumber: m.serialNumber,
-            externalCode: m.externalCode,
-            internalCode: m.internalCode,
-            codClient: m.codClient,
-            customerCompanyName: m.customer?.companyName || null,
-            customerName: m.customer?.name || null,
-            activeTickets: m.activeTickets,
-          })),
-          recentMessages,
-          latestMessage: effectiveMessage,
-        });
-        const { text: rawText, modelUsed, matchedEquipmentId } = await generateGeminiWithEquipmentTools({
-          client,
-          prisma: this.prisma,
-          tenantId: tenant.id,
-          preferredModel: model,
-          systemInstruction: systemInstructions,
-          userContext,
-          temperature,
-          imageParts,
-          initialMatchedEquipmentId: uniquePreMatch?.equipmentId,
-          initialMatchedCustomerId: uniquePreMatch?.customer?.customerId,
-        });
-        model = modelUsed;
-        if (matchedEquipmentId) {
-          const [eq, openTicket] = await Promise.all([
-            this.prisma.equipment.findUnique({
-              where: { id: matchedEquipmentId },
-              include: { customer: { select: { name: true, companyName: true } } },
-            }),
-            this.prisma.ticket.findFirst({
-              where: {
-                tenantId: tenant.id,
-                equipmentId: matchedEquipmentId,
-                status: { notIn: ['RESOLVED', 'CANCELLED'] },
-              },
-              orderBy: { createdAt: 'desc' },
-              select: { id: true, status: true },
-            }),
+[Simulación de Derivación]: ${reply.handoffReason}`
+            : reply.replyText || 'No se recibió respuesta del modelo';
+          isLiveAi = true;
+        } else {
+          const client = new GoogleGenAI({ apiKey });
+          const customerHistoryTexts = recentMessages
+            .filter((m) => m.senderType === SenderType.CUSTOMER)
+            .slice(-3)
+            .map((m) => m.content);
+          const prematched = await prelookupEquipmentsFromTexts(this.prisma, tenant.id, [
+            effectiveMessage,
+            ...customerHistoryTexts,
           ]);
-          if (eq) {
-            const specs = (eq.specifications && typeof eq.specifications === 'object'
-              ? eq.specifications
-              : {}) as Record<string, any>;
-            matchedEquipmentSummary = {
-              id: eq.id,
-              name: eq.name,
-              code: specs.internalCode ? String(specs.internalCode) : eq.externalCode,
-              customerName: eq.customer?.companyName || eq.customer?.name || null,
-              openTicketId: openTicket?.id || null,
-              openTicketStatus: openTicket?.status || null,
-            };
+          const uniquePreMatch = prematched.length === 1 ? prematched[0] : undefined;
+
+          const userContext = buildCustomerConversationContext({
+            customerName: uniquePreMatch?.customer?.name || 'Cliente Simulador',
+            customerExternalCode: uniquePreMatch?.codClient || uniquePreMatch?.customer?.externalCode || null,
+            equipments: prematched.map((m) => ({
+              id: m.equipmentId,
+              name: m.name,
+              brand: m.brand,
+              model: m.model,
+              serialNumber: m.serialNumber,
+              externalCode: m.externalCode,
+              internalCode: m.internalCode,
+              codClient: m.codClient,
+              customerCompanyName: m.customer?.companyName || null,
+              customerName: m.customer?.name || null,
+              activeTickets: m.activeTickets,
+            })),
+            recentMessages,
+            latestMessage: effectiveMessage,
+          });
+          const { text: rawText, modelUsed, matchedEquipmentId } = await generateGeminiWithEquipmentTools({
+            client,
+            prisma: this.prisma,
+            tenantId: tenant.id,
+            preferredModel: model,
+            systemInstruction: systemInstructions,
+            userContext,
+            temperature,
+            imageParts,
+            initialMatchedEquipmentId: uniquePreMatch?.equipmentId,
+            initialMatchedCustomerId: uniquePreMatch?.customer?.customerId,
+          });
+          model = modelUsed;
+          if (matchedEquipmentId) {
+            const [eq, openTicket] = await Promise.all([
+              this.prisma.equipment.findUnique({
+                where: { id: matchedEquipmentId },
+                include: { customer: { select: { name: true, companyName: true } } },
+              }),
+              this.prisma.ticket.findFirst({
+                where: {
+                  tenantId: tenant.id,
+                  equipmentId: matchedEquipmentId,
+                  status: { notIn: ['RESOLVED', 'CANCELLED'] },
+                },
+                orderBy: { createdAt: 'desc' },
+                select: { id: true, status: true },
+              }),
+            ]);
+            if (eq) {
+              const specs = (eq.specifications && typeof eq.specifications === 'object'
+                ? eq.specifications
+                : {}) as Record<string, any>;
+              matchedEquipmentSummary = {
+                id: eq.id,
+                name: eq.name,
+                code: specs.internalCode ? String(specs.internalCode) : eq.externalCode,
+                customerName: eq.customer?.companyName || eq.customer?.name || null,
+                openTicketId: openTicket?.id || null,
+                openTicketStatus: openTicket?.status || null,
+              };
+            }
           }
+          const parsed = parseEscalationOutput(rawText);
+          const isActionableSimTicket =
+            parsed.escalationPayload &&
+            (Boolean(parsed.escalationPayload.shouldEscalate) ||
+              (parsed.escalationPayload.ticketAction === 'APPEND_NOTES' &&
+                Boolean(parsed.escalationPayload.existingTicketId)));
+          responseText = isActionableSimTicket
+            ? `${parsed.replyText}\n\n[Simulación de Ticket IA]: ${JSON.stringify(parsed.escalationPayload)}`
+            : parsed.replyText || 'No se recibió respuesta del modelo';
+          isLiveAi = true;
         }
-        const parsed = parseEscalationOutput(rawText);
-        const isActionableSimTicket =
-          parsed.escalationPayload &&
-          (Boolean(parsed.escalationPayload.shouldEscalate) ||
-            (parsed.escalationPayload.ticketAction === 'APPEND_NOTES' &&
-              Boolean(parsed.escalationPayload.existingTicketId)));
-        responseText = isActionableSimTicket
-          ? `${parsed.replyText}\n\n[Simulación de Ticket IA]: ${JSON.stringify(parsed.escalationPayload)}`
-          : parsed.replyText || 'No se recibió respuesta del modelo';
-        isLiveAi = true;
       } catch (err: any) {
         this.logger.error(`Error en simulación Gemini: ${err.message}`);
         responseText = `[Modo Simulación Fallback]: Error API Gemini (${err.message}).`;
       }
     } else {
-      responseText = `[Modo Simulación Sin API Key]: ${agent?.name || tenant.name} tiene ${effectiveContext.aiRules.length} reglas, ${effectiveContext.aiKnowledgeItems.length} conocimientos y ${tenant.problemTypes.length} problemas ERP activos. Configura GEMINI_API_KEY para probar la respuesta en vivo.`;
+      responseText = `[Modo Simulación Sin API Key]: ${agent?.name || tenant.name} tiene ${effectiveContext.aiRules.length} reglas, ${effectiveContext.aiKnowledgeItems.length} conocimientos y ${effectiveContext.problemTypes.length} problemas ERP activos. Configura GEMINI_API_KEY para probar la respuesta en vivo.`;
     }
 
     const executionTimeMs = Date.now() - startTime;
@@ -644,13 +672,13 @@ export class AiTrainingService {
       modelUsed: model,
       aiEnabled,
       isLiveAi,
-      contextHours: isTechnicalService ? contextHours : null,
+      contextHours: hasMemory ? contextHours : null,
       historyMessagesUsed: recentMessages.length,
       matchedEquipment: matchedEquipmentSummary,
       rulesCount: effectiveContext.aiRules.length,
       knowledgeCount: effectiveContext.aiKnowledgeItems.length,
       examplesCount: effectiveContext.aiTrainingExamples.length,
-      problemsCount: tenant.problemTypes.length,
+      problemsCount: effectiveContext.problemTypes.length,
       executionTimeMs,
     };
   }

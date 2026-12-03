@@ -12,13 +12,17 @@ import { TicketsService } from './tickets.service';
 import { UpdateTicketDto } from './dto/update-ticket.dto';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { PermissionsGuard } from '../auth/guards/permissions.guard';
+import { AreaGuard } from '../auth/guards/area.guard';
+import { RequireArea } from '../auth/decorators/require-area.decorator';
 import { RequirePermissions } from '../auth/decorators/require-permissions.decorator';
 import { CurrentTenant } from '../auth/decorators/current-tenant.decorator';
 import { CurrentUser } from '../auth/decorators/current-user.decorator';
 import { PERMISSIONS } from '../auth/constants/permissions.constant';
-import { TicketStatus, ServiceType, TicketReason, TicketSource } from '@prisma/client';
+import { AgentArea, TicketStatus, ServiceType, TicketReason, TicketSource } from '@prisma/client';
 
-@UseGuards(JwtAuthGuard, PermissionsGuard)
+// Tickets es un módulo exclusivo de Soporte Técnico
+@UseGuards(JwtAuthGuard, PermissionsGuard, AreaGuard)
+@RequireArea(AgentArea.TECHNICAL_SERVICE)
 @Controller('tickets')
 export class TicketsController {
   constructor(private readonly ticketsService: TicketsService) {}

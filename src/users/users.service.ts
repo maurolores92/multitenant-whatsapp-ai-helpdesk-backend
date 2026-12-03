@@ -1,7 +1,6 @@
 import {
   Injectable,
   NotFoundException,
-  ConflictException,
   ForbiddenException,
   BadRequestException,
   Logger,
@@ -15,11 +14,14 @@ import { ChangePasswordDto } from './dto/change-password.dto';
 import { Role } from '@prisma/client';
 import {
   PERMISSION_DEFINITIONS,
-  PERMISSIONS,
   ROLE_DEFAULT_PERMISSIONS,
   TECHNICAL_SERVICE_BUNDLE,
 } from '../auth/constants/permissions.constant';
-import { resolveEffectivePermissions, syncUserPermissions } from '../auth/permissions.helper';
+import { resolveEffectivePermissions } from '../auth/permissions.helper';
+import { ASSIGNABLE_AREAS } from '../auth/area-access.helper';
+import { USER_PUBLIC_SELECT } from './user-public-select.constant';
+import { assertCanManageUsers } from './user-management.policy';
+import { UserAccountService } from './services/user-account.service';
 
 @Injectable()
 export class UsersService {
@@ -28,23 +30,14 @@ export class UsersService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly auditService: AuditService,
+    private readonly userAccountService: UserAccountService,
   ) {}
-
-  private canManageUsers(currentUser: any): boolean {
-    return (
-      currentUser.role === Role.SUPER_ADMIN ||
-      currentUser.role === Role.ADMIN ||
-      Boolean(currentUser.permissions?.includes(PERMISSIONS.MANAGE_USERS_ROLES))
-    );
-  }
 
   /**
    * Catálogo de permisos y módulos disponibles para asignación por usuario
    */
   async getPermissionsCatalog(currentUser: any) {
-    if (!this.canManageUsers(currentUser)) {
-      throw new ForbiddenException('No tienes permisos para consultar el catálogo de permisos');
-    }
+    assertCanManageUsers(currentUser, 'No tienes permisos para consultar el catálogo de permisos');
 
     return {
       permissions: PERMISSION_DEFINITIONS,
@@ -52,6 +45,7 @@ export class UsersService {
       bundles: {
         TECHNICAL_SERVICE: TECHNICAL_SERVICE_BUNDLE,
       },
+      areas: ASSIGNABLE_AREAS,
     };
   }
 
@@ -59,9 +53,7 @@ export class UsersService {
    * Obtiene la lista de usuarios de la compañía actual (o todas si es Superadmin)
    */
   async findAll(currentUser: any, queryTenantId?: string) {
-    if (!this.canManageUsers(currentUser)) {
-      throw new ForbiddenException('Solo administradores pueden consultar el listado de usuarios');
-    }
+    assertCanManageUsers(currentUser, 'Solo administradores pueden consultar el listado de usuarios');
 
     const where: any = {};
 
@@ -78,22 +70,8 @@ export class UsersService {
       where,
       orderBy: { createdAt: 'desc' },
       select: {
-        id: true,
-        name: true,
-        email: true,
-        role: true,
-        isActive: true,
-        useCustomPermissions: true,
-        createdAt: true,
-        updatedAt: true,
-        tenantId: true,
-        tenant: {
-          select: {
-            id: true,
-            name: true,
-            slug: true,
-          },
-        },
+        ...USER_PUBLIC_SELECT,
+        tenant: { select: { id: true, name: true, slug: true } },
       },
     });
 
@@ -109,29 +87,13 @@ export class UsersService {
    * Obtiene el detalle de un usuario específico
    */
   async findOne(id: string, currentUser: any) {
-    if (!this.canManageUsers(currentUser)) {
-      throw new ForbiddenException('Solo administradores pueden consultar el detalle de un usuario');
-    }
+    assertCanManageUsers(currentUser, 'Solo administradores pueden consultar el detalle de un usuario');
 
     const user = await this.prisma.user.findUnique({
       where: { id },
       select: {
-        id: true,
-        name: true,
-        email: true,
-        role: true,
-        isActive: true,
-        useCustomPermissions: true,
-        createdAt: true,
-        updatedAt: true,
-        tenantId: true,
-        tenant: {
-          select: {
-            id: true,
-            name: true,
-            slug: true,
-          },
-        },
+        ...USER_PUBLIC_SELECT,
+        tenant: { select: { id: true, name: true, slug: true } },
       },
     });
 
@@ -150,219 +112,17 @@ export class UsersService {
   }
 
   /**
-   * Crea un nuevo usuario en la empresa
+   * Crea un nuevo usuario en la empresa (rol, módulos y permisos)
    */
   async create(dto: CreateUserDto, currentUser: any) {
-    if (!this.canManageUsers(currentUser)) {
-      throw new ForbiddenException('Solo administradores pueden dar de alta nuevos usuarios');
-    }
-
-    const targetTenantId =
-      currentUser.role === Role.SUPER_ADMIN ? dto.tenantId || currentUser.tenantId : currentUser.tenantId;
-
-    if (!targetTenantId) {
-      throw new BadRequestException('Se requiere una compañía válida para dar de alta al usuario');
-    }
-
-    // Un admin de tenant no puede asignar rol SUPER_ADMIN
-    if (currentUser.role !== Role.SUPER_ADMIN && dto.role === Role.SUPER_ADMIN) {
-      throw new ForbiddenException('Solo el Superadministrador puede asignar el rol SUPER_ADMIN');
-    }
-
-    const email = dto.email.toLowerCase().trim();
-
-    const existingUser = await this.prisma.user.findUnique({
-      where: { email },
-    });
-    if (existingUser) {
-      throw new ConflictException(`El correo electrónico '${email}' ya está registrado en el sistema`);
-    }
-
-    const salt = await bcrypt.genSalt(10);
-    const hashedPassword = await bcrypt.hash(dto.password, salt);
-
-    const newUser = await this.prisma.user.create({
-      data: {
-        tenantId: targetTenantId,
-        name: dto.name.trim(),
-        email,
-        password: hashedPassword,
-        role: dto.role,
-        isActive: true,
-      },
-      select: {
-        id: true,
-        name: true,
-        email: true,
-        role: true,
-        isActive: true,
-        useCustomPermissions: true,
-        createdAt: true,
-        tenantId: true,
-      },
-    });
-
-    let useCustom = newUser.useCustomPermissions;
-    if (Array.isArray(dto.permissions) && newUser.role !== Role.SUPER_ADMIN) {
-      await syncUserPermissions(this.prisma, newUser.id, dto.permissions);
-      useCustom = true;
-    }
-
-    const effectivePermissions = await resolveEffectivePermissions(this.prisma, {
-      ...newUser,
-      useCustomPermissions: useCustom,
-    });
-
-    await this.auditService.log({
-      tenantId: targetTenantId,
-      userId: currentUser.id,
-      action: 'USER_CREATED',
-      entity: 'User',
-      entityId: newUser.id,
-      payload: {
-        userName: newUser.name,
-        userEmail: newUser.email,
-        role: newUser.role,
-        permissions: effectivePermissions,
-      },
-    });
-
-    this.logger.log(`✔ Usuario creado: ${newUser.name} (${newUser.email}) con rol ${newUser.role}`);
-
-    return {
-      ...newUser,
-      useCustomPermissions: useCustom,
-      permissions: effectivePermissions,
-    };
+    return this.userAccountService.create(dto, currentUser);
   }
 
   /**
-   * Modifica los datos básicos, rol o permisos de un usuario existente
+   * Modifica los datos básicos, rol, módulos o permisos de un usuario existente
    */
   async update(id: string, dto: UpdateUserDto, currentUser: any) {
-    if (!this.canManageUsers(currentUser)) {
-      throw new ForbiddenException('Solo administradores pueden modificar usuarios');
-    }
-
-    const existingUser = await this.prisma.user.findUnique({
-      where: { id },
-    });
-
-    if (!existingUser) {
-      throw new NotFoundException('Usuario no encontrado');
-    }
-
-    if (currentUser.role === Role.ADMIN && existingUser.tenantId !== currentUser.tenantId) {
-      throw new ForbiddenException('No tienes permisos para modificar usuarios de otra compañía');
-    }
-
-    if (existingUser.role === Role.SUPER_ADMIN) {
-      if (currentUser.role !== Role.SUPER_ADMIN) {
-        throw new ForbiddenException('Solo un Superadministrador puede modificar a otro Superadministrador');
-      }
-      if (dto.role && dto.role !== Role.SUPER_ADMIN) {
-        throw new ForbiddenException('No se puede cambiar el rol de un usuario Superadministrador');
-      }
-    }
-
-    // No permitir asignar SUPER_ADMIN si no es Superadmin
-    if (dto.role === Role.SUPER_ADMIN && currentUser.role !== Role.SUPER_ADMIN) {
-      throw new ForbiddenException('No tienes permisos para asignar el rol SUPER_ADMIN');
-    }
-
-    if (dto.role && dto.role !== Role.SUPER_ADMIN && !existingUser.tenantId) {
-      throw new BadRequestException('Un usuario sin compañía asociada solo puede tener rol SUPER_ADMIN');
-    }
-
-    const dataToUpdate: any = {};
-
-    if (dto.name?.trim()) {
-      dataToUpdate.name = dto.name.trim();
-    }
-
-    if (dto.email?.trim()) {
-      const email = dto.email.toLowerCase().trim();
-      if (email !== existingUser.email) {
-        const emailExists = await this.prisma.user.findUnique({
-          where: { email },
-        });
-        if (emailExists) {
-          throw new ConflictException(`El correo '${email}' ya pertenece a otro usuario`);
-        }
-        dataToUpdate.email = email;
-      }
-    }
-
-    if (dto.role) {
-      dataToUpdate.role = dto.role;
-    }
-
-    if (typeof dto.isActive === 'boolean') {
-      if (currentUser.id === id && !dto.isActive) {
-        throw new BadRequestException('No puedes inactivar tu propia cuenta de usuario');
-      }
-      dataToUpdate.isActive = dto.isActive;
-    }
-
-    if (dto.useCustomPermissions === false) {
-      dataToUpdate.useCustomPermissions = false;
-    }
-
-    const updatedUser = await this.prisma.user.update({
-      where: { id },
-      data: dataToUpdate,
-      select: {
-        id: true,
-        name: true,
-        email: true,
-        role: true,
-        isActive: true,
-        useCustomPermissions: true,
-        createdAt: true,
-        updatedAt: true,
-        tenantId: true,
-      },
-    });
-
-    let useCustom = updatedUser.useCustomPermissions;
-    if (Array.isArray(dto.permissions) && updatedUser.role !== Role.SUPER_ADMIN) {
-      await syncUserPermissions(this.prisma, updatedUser.id, dto.permissions);
-      useCustom = true;
-    } else if (dto.useCustomPermissions === false) {
-      await this.prisma.userPermission.deleteMany({ where: { userId: updatedUser.id } });
-      useCustom = false;
-    }
-
-    const effectivePermissions = await resolveEffectivePermissions(this.prisma, {
-      ...updatedUser,
-      useCustomPermissions: useCustom,
-    });
-
-    if (existingUser.tenantId) {
-      await this.auditService.log({
-        tenantId: existingUser.tenantId,
-        userId: currentUser.id,
-        action: 'USER_UPDATED',
-        entity: 'User',
-        entityId: updatedUser.id,
-        payload: {
-          updatedFields: Object.keys(dataToUpdate),
-          userName: updatedUser.name,
-          userEmail: updatedUser.email,
-          role: updatedUser.role,
-          isActive: updatedUser.isActive,
-          permissions: effectivePermissions,
-        },
-      });
-    }
-
-    this.logger.log(`✔ Usuario actualizado: ${updatedUser.name} (${updatedUser.email})`);
-
-    return {
-      ...updatedUser,
-      useCustomPermissions: useCustom,
-      permissions: effectivePermissions,
-    };
+    return this.userAccountService.update(id, dto, currentUser);
   }
 
   /**
@@ -441,16 +201,7 @@ export class UsersService {
     const updatedUser = await this.prisma.user.update({
       where: { id },
       data: { isActive: newStatus },
-      select: {
-        id: true,
-        name: true,
-        email: true,
-        role: true,
-        isActive: true,
-        createdAt: true,
-        updatedAt: true,
-        tenantId: true,
-      },
+      select: USER_PUBLIC_SELECT,
     });
 
     if (existingUser.tenantId) {

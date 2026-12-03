@@ -121,9 +121,19 @@ export const TECHNICAL_SERVICE_BUNDLE: PermissionCode[] = [
   PERMISSIONS.UPDATE_TICKET,
 ];
 
+/**
+ * Operador de módulo: trabaja chats y tickets de sus áreas asignadas.
+ * No incluye configuración de IA (reservada a la administración).
+ */
+export const OPERATOR_BUNDLE: PermissionCode[] = TECHNICAL_SERVICE_BUNDLE.filter(
+  (code) => code !== PERMISSIONS.MANAGE_TECHNICAL_AI,
+);
+
 export const ROLE_DEFAULT_PERMISSIONS: Record<Role, PermissionCode[]> = {
   SUPER_ADMIN: Object.values(PERMISSIONS),
   ADMIN: Object.values(PERMISSIONS),
+  OPERATOR: [...OPERATOR_BUNDLE],
+  // LEGACY: roles migrados a OPERATOR al arrancar
   TECHNICIAN: [...TECHNICAL_SERVICE_BUNDLE],
   AGENT: [
     PERMISSIONS.ACCESS_TECHNICAL_SERVICE,

@@ -9,6 +9,7 @@ import {
   UseGuards,
 } from '@nestjs/common';
 import { ChatService } from './chat.service';
+import { ConversationQueryService } from './services/conversation-query.service';
 import { SendChatMessageDto } from './dto/send-chat-message.dto';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { PermissionsGuard } from '../auth/guards/permissions.guard';
@@ -21,7 +22,10 @@ import { AgentArea, ConversationStatus } from '@prisma/client';
 @UseGuards(JwtAuthGuard, PermissionsGuard)
 @Controller('chat')
 export class ChatController {
-  constructor(private readonly chatService: ChatService) {}
+  constructor(
+    private readonly chatService: ChatService,
+    private readonly conversationQuery: ConversationQueryService,
+  ) {}
 
   /**
    * Obtener todas las conversaciones de la empresa con filtros opcionales por estado, área o agente
@@ -30,11 +34,12 @@ export class ChatController {
   @Get('conversations')
   async getConversations(
     @CurrentTenant() tenantId: string,
+    @CurrentUser('areas') areas: AgentArea[],
     @Query('status') status?: ConversationStatus,
     @Query('area') area?: AgentArea,
     @Query('agentId') agentId?: string,
   ) {
-    return this.chatService.getConversations(tenantId, status, { area, agentId });
+    return this.conversationQuery.getConversations(tenantId, areas, status, { area, agentId });
   }
 
   /**
@@ -44,12 +49,14 @@ export class ChatController {
   @Get('conversations/:id/messages')
   async getConversationMessages(
     @CurrentTenant() tenantId: string,
+    @CurrentUser('areas') areas: AgentArea[],
     @Param('id') conversationId: string,
     @Query('limit') limit?: number,
   ) {
-    return this.chatService.getConversationMessages(
+    return this.conversationQuery.getConversationMessages(
       tenantId,
       conversationId,
+      areas,
       limit ? Number(limit) : 100,
     );
   }
@@ -63,6 +70,7 @@ export class ChatController {
   async sendAgentMessage(
     @CurrentTenant() tenantId: string,
     @CurrentUser('id') userId: string,
+    @CurrentUser('areas') areas: AgentArea[],
     @Param('id') conversationId: string,
     @Body() dto: SendChatMessageDto,
   ) {
@@ -70,6 +78,7 @@ export class ChatController {
       tenantId,
       conversationId,
       userId,
+      areas,
       text: dto.content,
     });
   }
@@ -82,6 +91,7 @@ export class ChatController {
   async assignConversation(
     @CurrentTenant() tenantId: string,
     @CurrentUser('id') actorUserId: string,
+    @CurrentUser('areas') areas: AgentArea[],
     @Param('id') conversationId: string,
     @Body('targetUserId') targetUserId: string,
   ) {
@@ -90,6 +100,7 @@ export class ChatController {
       conversationId,
       targetUserId,
       actorUserId,
+      areas,
     );
   }
 
@@ -101,12 +112,14 @@ export class ChatController {
   async resolveConversation(
     @CurrentTenant() tenantId: string,
     @CurrentUser('id') actorUserId: string,
+    @CurrentUser('areas') areas: AgentArea[],
     @Param('id') conversationId: string,
   ) {
     return this.chatService.resolveConversation(
       tenantId,
       conversationId,
       actorUserId,
+      areas,
     );
   }
 
@@ -118,9 +131,10 @@ export class ChatController {
   async takeOverConversation(
     @CurrentTenant() tenantId: string,
     @CurrentUser('id') userId: string,
+    @CurrentUser('areas') areas: AgentArea[],
     @Param('id') conversationId: string,
   ) {
-    return this.chatService.takeOverConversation(tenantId, conversationId, userId);
+    return this.chatService.takeOverConversation(tenantId, conversationId, userId, areas);
   }
 
   /**
@@ -131,8 +145,9 @@ export class ChatController {
   async releaseConversationToBot(
     @CurrentTenant() tenantId: string,
     @CurrentUser('id') userId: string,
+    @CurrentUser('areas') areas: AgentArea[],
     @Param('id') conversationId: string,
   ) {
-    return this.chatService.releaseConversationToBot(tenantId, conversationId, userId);
+    return this.chatService.releaseConversationToBot(tenantId, conversationId, userId, areas);
   }
 }

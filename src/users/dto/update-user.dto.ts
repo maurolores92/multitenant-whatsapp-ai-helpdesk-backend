@@ -1,5 +1,6 @@
-import { IsString, IsOptional, IsEmail, IsEnum, IsBoolean, IsArray } from 'class-validator';
-import { Role } from '@prisma/client';
+import { IsString, IsOptional, IsEmail, IsEnum, IsIn, IsBoolean, IsArray } from 'class-validator';
+import { AgentArea, Role } from '@prisma/client';
+import { ASSIGNABLE_ROLES } from '../../auth/area-access.helper';
 
 export class UpdateUserDto {
   @IsString()
@@ -10,7 +11,7 @@ export class UpdateUserDto {
   @IsOptional()
   email?: string;
 
-  @IsEnum(Role, { message: 'El rol especificado no es válido' })
+  @IsIn(ASSIGNABLE_ROLES, { message: 'El rol especificado no es válido' })
   @IsOptional()
   role?: Role;
 
@@ -22,6 +23,12 @@ export class UpdateUserDto {
   @IsString({ each: true })
   @IsOptional()
   permissions?: string[];
+
+  /** Módulos del operador. Se ignora para ADMIN / SUPER_ADMIN (acceden a todos). */
+  @IsArray()
+  @IsEnum(AgentArea, { each: true, message: 'El módulo especificado no es válido' })
+  @IsOptional()
+  areas?: AgentArea[];
 
   @IsBoolean()
   @IsOptional()

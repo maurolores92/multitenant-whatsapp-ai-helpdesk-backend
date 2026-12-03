@@ -13,13 +13,14 @@ import {
 import { Role } from '@prisma/client';
 import { AgentsService } from './agents.service';
 import { CreateAgentDto, UpdateAgentDto } from './dto/agent.dto';
-import { UpdateWhatsAppConfigDto } from '../tenants/dto/update-whatsapp-config.dto';
+import { UpdateWhatsAppConfigDto } from './dto/update-whatsapp-config.dto';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { PermissionsGuard } from '../auth/guards/permissions.guard';
 import { RequirePermissions } from '../auth/decorators/require-permissions.decorator';
 import { CurrentUser } from '../auth/decorators/current-user.decorator';
 import { CurrentTenant } from '../auth/decorators/current-tenant.decorator';
 import { PERMISSIONS } from '../auth/constants/permissions.constant';
+import { hasFullAreaAccess } from '../auth/area-access.helper';
 
 @Controller('agents')
 @UseGuards(JwtAuthGuard, PermissionsGuard)
@@ -37,6 +38,11 @@ export class AgentsController {
 
     if (user.role !== Role.SUPER_ADMIN && targetTenantId !== user.tenantId) {
       throw new ForbiddenException('No autorizado para ver agentes de otra empresa');
+    }
+
+    // Operadores: solo las líneas de sus módulos, sin datos de configuración
+    if (!hasFullAreaAccess(user.role)) {
+      return this.agentsService.listAgentLines(targetTenantId, user.areas ?? []);
     }
 
     return this.agentsService.listAgents(targetTenantId);

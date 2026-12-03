@@ -1,6 +1,6 @@
 import {
   Injectable,
-  NotFoundException,
+  BadRequestException,
   ForbiddenException,
   Logger,
   Inject,
@@ -14,6 +14,9 @@ import { NotificationsService } from '../notifications/notifications.service';
 import { AiSupportService } from '../ai/ai-support.service';
 import { AgentArea, ConversationStatus, SenderType } from '@prisma/client';
 import { resolveTenantAgent } from '../agents/agents.helper';
+import { canAccessArea, resolveRecordArea, resolveUserAreas } from '../auth/area-access.helper';
+import { ConversationQueryService } from './services/conversation-query.service';
+import { hasConversationMemory } from '../agents/conversation-memory.policy';
 
 @Injectable()
 export class ChatService {
@@ -27,6 +30,7 @@ export class ChatService {
     private readonly notificationsService: NotificationsService,
     @Inject(forwardRef(() => AiSupportService))
     private readonly aiSupportService: AiSupportService,
+    private readonly conversationQuery: ConversationQueryService,
   ) {}
 
   /**
@@ -45,6 +49,7 @@ export class ChatService {
     const { tenantId, agentId, fromPhone, customerName, text, whatsappMessageId, mediaUrl, mediaType } = params;
     const resolvedAgent = await resolveTenantAgent(this.prisma, tenantId, { agentId });
     const targetAgentId = resolvedAgent?.id;
+    const area = resolveRecordArea(resolvedAgent?.area);
 
     // 1. Deduplicación: Meta reintenta webhooks si no recibe 200 rápido
     const existingMessage = await this.prisma.message.findFirst({
@@ -105,13 +110,13 @@ export class ChatService {
       orderBy: { updatedAt: 'desc' },
     });
 
-    // Opción A (solo para Servicio Técnico): si la conversación estaba siendo atendida por la IA
+    // Opción A (módulos con memoria de conversación): si la conversación estaba siendo atendida por la IA
     // (BOT_HANDLING) y superó la ventana configurada (24 h), cerrarla y reiniciar una nueva.
     // Si estaba en WAITING_AGENT / AGENT_HANDLING, se conserva abierta para el técnico.
     if (
       conversation &&
       conversation.status === ConversationStatus.BOT_HANDLING &&
-      resolvedAgent?.area === AgentArea.TECHNICAL_SERVICE
+      resolvedAgent && hasConversationMemory(resolvedAgent.area)
     ) {
       const contextHours = resolvedAgent.aiContextHours ?? 24;
       const elapsedMs = Date.now() - new Date(conversation.lastMessageAt).getTime();
@@ -164,8 +169,8 @@ export class ChatService {
       data: { lastMessageAt: new Date() },
     });
 
-    // 6. Transmitir en tiempo real a todos los operadores de la empresa
-    this.eventsGateway.emitToTenant(tenantId, 'chat:new_message', {
+    // 6. Transmitir en tiempo real solo a los operadores del módulo de esta línea
+    this.eventsGateway.emitToArea(tenantId, area, 'chat:new_message', {
       conversationId: conversation.id,
       customer: {
         id: customer.id,
@@ -179,6 +184,7 @@ export class ChatService {
       await this.notificationsService.notify({
         tenantId,
         type: 'chat.waiting_agent',
+        area,
         title: `Mensaje de cliente: ${customer.name}`,
         body: text,
         link: `/chat/${conversation.id}`,
@@ -219,21 +225,13 @@ export class ChatService {
     tenantId: string;
     conversationId: string;
     userId: string;
+    areas: AgentArea[];
     text: string;
   }) {
-    const { tenantId, conversationId, userId, text } = params;
+    const { tenantId, conversationId, userId, areas, text } = params;
 
-    // 1. Validar existencia y aislamiento de tenant
-    const conversation = await this.prisma.conversation.findUnique({
-      where: { id: conversationId },
-      include: {
-        customer: true,
-      },
-    });
-
-    if (!conversation || conversation.tenantId !== tenantId) {
-      throw new NotFoundException('Conversación no encontrada o no autorizada');
-    }
+    // 1. Validar existencia, aislamiento de tenant y acceso al módulo
+    const conversation = await this.conversationQuery.findAccessibleConversation(tenantId, conversationId, areas);
 
     // 2. Obtener datos del operador
     const user = await this.prisma.user.findUnique({
@@ -301,8 +299,8 @@ export class ChatService {
       },
     });
 
-    // 7. Transmitir por WebSockets a todos los operadores de la empresa
-    this.eventsGateway.emitToTenant(tenantId, 'chat:message_sent', {
+    // 7. Transmitir por WebSockets a los operadores del módulo
+    this.eventsGateway.emitToArea(tenantId, conversation.area, 'chat:message_sent', {
       conversationId: conversation.id,
       message: savedMessage,
       operator: {
@@ -316,115 +314,6 @@ export class ChatService {
   }
 
   /**
-   * Obtiene la lista de conversaciones de la empresa con filtros opcionales por estado, área o agente
-   */
-  async getConversations(
-    tenantId: string,
-    status?: ConversationStatus,
-    options?: { area?: AgentArea; agentId?: string },
-  ) {
-    return this.prisma.conversation.findMany({
-      where: {
-        tenantId,
-        ...(status ? { status } : {}),
-        ...(options?.agentId ? { agentId: options.agentId } : {}),
-        ...(options?.area
-          ? {
-              OR: [{ agent: { area: options.area } }, ...(options.area === AgentArea.TECHNICAL_SERVICE ? [{ agentId: null }] : [])],
-            }
-          : {}),
-      },
-      include: {
-        agent: {
-          select: {
-            id: true,
-            code: true,
-            name: true,
-            area: true,
-            whatsappPhone: true,
-          },
-        },
-        customer: {
-          include: {
-            equipments: {
-              select: {
-                id: true,
-                name: true,
-                brand: true,
-                model: true,
-                serialNumber: true,
-                status: true,
-              },
-            },
-          },
-        },
-        assignedUser: {
-          select: {
-            id: true,
-            name: true,
-            role: true,
-          },
-        },
-        messages: {
-          take: 1,
-          orderBy: { createdAt: 'desc' },
-          include: {
-            senderUser: {
-              select: { id: true, name: true },
-            },
-          },
-        },
-        tickets: {
-          take: 1,
-          orderBy: { createdAt: 'desc' },
-          select: {
-            id: true,
-            title: true,
-            serviceType: true,
-            priority: true,
-            status: true,
-            aiDiagnostic: true,
-          },
-        },
-      },
-      orderBy: { lastMessageAt: 'desc' },
-    });
-  }
-
-  /**
-   * Obtiene el historial de mensajes de una conversación
-   */
-  async getConversationMessages(
-    tenantId: string,
-    conversationId: string,
-    limit = 100,
-  ) {
-    const conversation = await this.prisma.conversation.findUnique({
-      where: { id: conversationId },
-      select: { tenantId: true },
-    });
-
-    if (!conversation || conversation.tenantId !== tenantId) {
-      throw new NotFoundException('Conversación no encontrada');
-    }
-
-    return this.prisma.message.findMany({
-      where: { conversationId },
-      include: {
-        senderUser: {
-          select: {
-            id: true,
-            name: true,
-            role: true,
-          },
-        },
-      },
-      orderBy: { createdAt: 'asc' },
-      take: limit,
-    });
-  }
-
-  /**
    * Reasigna la conversación a otro técnico u operador
    */
   async assignConversation(
@@ -432,14 +321,11 @@ export class ChatService {
     conversationId: string,
     targetUserId: string,
     actorUserId: string,
+    areas: AgentArea[],
   ) {
-    const conversation = await this.prisma.conversation.findUnique({
-      where: { id: conversationId },
-    });
+    const conversation = await this.conversationQuery.findAccessibleConversation(tenantId, conversationId, areas);
 
-    if (!conversation || conversation.tenantId !== tenantId) {
-      throw new NotFoundException('Conversación no encontrada');
-    }
+    await this.assertTargetUserCanHandle(tenantId, targetUserId, conversation.area);
 
     this.aiSupportService.cancelPendingReply(conversationId);
 
@@ -468,12 +354,13 @@ export class ChatService {
       tenantId,
       userId: targetUserId,
       type: 'chat.assigned',
+      area: conversation.area,
       title: 'Conversación asignada',
-      body: 'Se te ha asignado un chat de soporte técnico',
+      body: 'Se te ha asignado un chat de WhatsApp',
       link: `/chat/${conversationId}`,
     });
 
-    this.eventsGateway.emitToTenant(tenantId, 'chat:conversation_updated', {
+    this.eventsGateway.emitToArea(tenantId, conversation.area, 'chat:conversation_updated', {
       conversationId,
       status: ConversationStatus.AGENT_HANDLING,
       assignedUserId: targetUserId,
@@ -489,14 +376,9 @@ export class ChatService {
     tenantId: string,
     conversationId: string,
     actorUserId: string,
+    areas: AgentArea[],
   ) {
-    const conversation = await this.prisma.conversation.findUnique({
-      where: { id: conversationId },
-    });
-
-    if (!conversation || conversation.tenantId !== tenantId) {
-      throw new NotFoundException('Conversación no encontrada');
-    }
+    const conversation = await this.conversationQuery.findAccessibleConversation(tenantId, conversationId, areas);
 
     this.aiSupportService.cancelPendingReply(conversationId);
 
@@ -513,7 +395,7 @@ export class ChatService {
       entityId: conversationId,
     });
 
-    this.eventsGateway.emitToTenant(tenantId, 'chat:conversation_updated', {
+    this.eventsGateway.emitToArea(tenantId, conversation.area, 'chat:conversation_updated', {
       conversationId,
       status: ConversationStatus.RESOLVED,
     });
@@ -528,15 +410,9 @@ export class ChatService {
     tenantId: string,
     conversationId: string,
     userId: string,
+    areas: AgentArea[],
   ) {
-    const conversation = await this.prisma.conversation.findUnique({
-      where: { id: conversationId },
-      include: { customer: true },
-    });
-
-    if (!conversation || conversation.tenantId !== tenantId) {
-      throw new NotFoundException('Conversación no encontrada');
-    }
+    const conversation = await this.conversationQuery.findAccessibleConversation(tenantId, conversationId, areas);
 
     const user = await this.prisma.user.findUnique({
       where: { id: userId },
@@ -549,22 +425,7 @@ export class ChatService {
         status: ConversationStatus.AGENT_HANDLING,
         assignedUserId: userId,
       },
-      include: {
-        customer: true,
-        assignedUser: { select: { id: true, name: true, role: true } },
-        tickets: {
-          take: 1,
-          orderBy: { createdAt: 'desc' },
-          select: {
-            id: true,
-            title: true,
-            serviceType: true,
-            priority: true,
-            status: true,
-            aiDiagnostic: true,
-          },
-        },
-      },
+      include: ConversationQueryService.UPDATED_CONVERSATION_INCLUDE,
     });
 
     await this.auditService.log({
@@ -576,7 +437,7 @@ export class ChatService {
       payload: { takenByUserId: userId, userName: user?.name },
     });
 
-    this.eventsGateway.emitToTenant(tenantId, 'chat:conversation_updated', {
+    this.eventsGateway.emitToArea(tenantId, conversation.area, 'chat:conversation_updated', {
       conversationId,
       status: ConversationStatus.AGENT_HANDLING,
       assignedUserId: userId,
@@ -593,15 +454,9 @@ export class ChatService {
     tenantId: string,
     conversationId: string,
     userId: string,
+    areas: AgentArea[],
   ) {
-    const conversation = await this.prisma.conversation.findUnique({
-      where: { id: conversationId },
-      include: { customer: true },
-    });
-
-    if (!conversation || conversation.tenantId !== tenantId) {
-      throw new NotFoundException('Conversación no encontrada');
-    }
+    const conversation = await this.conversationQuery.findAccessibleConversation(tenantId, conversationId, areas);
 
     const updated = await this.prisma.conversation.update({
       where: { id: conversationId },
@@ -609,22 +464,7 @@ export class ChatService {
         status: ConversationStatus.BOT_HANDLING,
         assignedUserId: null,
       },
-      include: {
-        customer: true,
-        assignedUser: { select: { id: true, name: true, role: true } },
-        tickets: {
-          take: 1,
-          orderBy: { createdAt: 'desc' },
-          select: {
-            id: true,
-            title: true,
-            serviceType: true,
-            priority: true,
-            status: true,
-            aiDiagnostic: true,
-          },
-        },
-      },
+      include: ConversationQueryService.UPDATED_CONVERSATION_INCLUDE,
     });
 
     await this.auditService.log({
@@ -635,7 +475,7 @@ export class ChatService {
       entityId: conversationId,
     });
 
-    this.eventsGateway.emitToTenant(tenantId, 'chat:conversation_updated', {
+    this.eventsGateway.emitToArea(tenantId, conversation.area, 'chat:conversation_updated', {
       conversationId,
       status: ConversationStatus.BOT_HANDLING,
       assignedUserId: null,
@@ -643,5 +483,17 @@ export class ChatService {
     });
 
     return updated;
+  }
+
+  /** El usuario asignado debe pertenecer a la empresa, estar activo y tener acceso al módulo. */
+  private async assertTargetUserCanHandle(tenantId: string, targetUserId: string, area: AgentArea) {
+    const targetUser = await this.prisma.user.findFirst({
+      where: { id: targetUserId, tenantId, isActive: true },
+      select: { role: true, areas: true },
+    });
+
+    if (!targetUser || !canAccessArea(resolveUserAreas(targetUser), area)) {
+      throw new BadRequestException('El usuario seleccionado no tiene acceso al módulo de esta conversación');
+    }
   }
 }

@@ -1,4 +1,5 @@
 import { Controller, Get, Patch, Param, UseGuards, Query } from '@nestjs/common';
+import { AgentArea } from '@prisma/client';
 import { NotificationsService } from './notifications.service';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { CurrentUser } from '../auth/decorators/current-user.decorator';
@@ -13,11 +14,13 @@ export class NotificationsController {
   async getNotifications(
     @CurrentTenant() tenantId: string,
     @CurrentUser('id') userId: string,
+    @CurrentUser('areas') areas: AgentArea[],
     @Query('limit') limit?: number,
   ) {
     return this.notificationsService.getUserNotifications(
       tenantId,
       userId,
+      areas,
       limit ? Number(limit) : 30,
     );
   }
@@ -25,16 +28,19 @@ export class NotificationsController {
   @Patch(':id/read')
   async markAsRead(
     @CurrentTenant() tenantId: string,
+    @CurrentUser('id') userId: string,
+    @CurrentUser('areas') areas: AgentArea[],
     @Param('id') notificationId: string,
   ) {
-    return this.notificationsService.markAsRead(tenantId, notificationId);
+    return this.notificationsService.markAsRead(tenantId, userId, areas, notificationId);
   }
 
   @Patch('read-all')
   async markAllAsRead(
     @CurrentTenant() tenantId: string,
     @CurrentUser('id') userId: string,
+    @CurrentUser('areas') areas: AgentArea[],
   ) {
-    return this.notificationsService.markAllAsRead(tenantId, userId);
+    return this.notificationsService.markAllAsRead(tenantId, userId, areas);
   }
 }

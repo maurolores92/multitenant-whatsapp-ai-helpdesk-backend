@@ -14,8 +14,9 @@ generator client {
 enum Role {
   SUPER_ADMIN
   ADMIN
-  TECHNICIAN
-  AGENT
+  OPERATOR // Operador de uno o más módulos (áreas) asignados en User.areas
+  TECHNICIAN // LEGACY: migrado a OPERATOR al arrancar. Quitar en un deploy posterior.
+  AGENT // LEGACY: migrado a OPERATOR al arrancar. Quitar en un deploy posterior.
 }
 
 enum AiRuleCategory {
@@ -32,22 +33,22 @@ enum WhatsAppStatus {
 }
 
 enum ConversationStatus {
-  BOT_HANDLING      // Primer contacto: la IA está interactuando y diagnosticando
-  WAITING_AGENT     // La IA determinó que necesita un humano y está en cola de espera
-  AGENT_HANDLING    // Un agente/técnico tomó la conversación
-  RESOLVED          // Conversación finalizada
+  BOT_HANDLING // Primer contacto: la IA está interactuando y diagnosticando
+  WAITING_AGENT // La IA determinó que necesita un humano y está en cola de espera
+  AGENT_HANDLING // Un agente/técnico tomó la conversación
+  RESOLVED // Conversación finalizada
 }
 
 enum SenderType {
-  CUSTOMER          // Mensaje enviado por el cliente por WhatsApp
-  BOT               // Mensaje automático del bot IA
-  AGENT             // Mensaje enviado por un agente humano desde el sistema
-  SYSTEM            // Mensaje de sistema (cambio de estado, alertas)
+  CUSTOMER // Mensaje enviado por el cliente por WhatsApp
+  BOT // Mensaje automático del bot IA
+  AGENT // Mensaje enviado por un agente humano desde el sistema
+  SYSTEM // Mensaje de sistema (cambio de estado, alertas)
 }
 
 enum ServiceType {
-  REMOTE_WHATSAPP   // Asistencia técnica remota por WhatsApp
-  ONSITE_PHYSICAL   // Asistencia técnica presencial en el local / instalaciones
+  REMOTE_WHATSAPP // Asistencia técnica remota por WhatsApp
+  ONSITE_PHYSICAL // Asistencia técnica presencial en el local / instalaciones
 }
 
 enum TicketPriority {
@@ -108,86 +109,85 @@ enum AgentArea {
 // ----------------------------------------------------
 
 model Tenant {
-  id                String          @id @default(uuid())
-  name              String
-  slug              String          @unique
-  isActive          Boolean         @default(true)
-  isSystem          Boolean         @default(false) // Empresa principal protegida (no eliminable)
-  
+  id       String  @id @default(uuid())
+  name     String
+  slug     String  @unique
+  isActive Boolean @default(true)
+  isSystem Boolean @default(false) // Empresa principal protegida (no eliminable)
+
   // WhatsApp Cloud API (Meta Oficial) Configuration
-  whatsappPhoneNumberId String?         @unique // ID del número de teléfono en Meta Cloud API
-  whatsappWabaId        String?                 // WhatsApp Business Account ID (WABA)
-  whatsappAccessToken   String?         @db.Text // Token permanente de System User de Meta
-  whatsappPhone         String?                 // Número telefónico visible (ej: +5491155550199)
-  whatsappStatus        WhatsAppStatus  @default(DISCONNECTED)
-  whatsappSessionId     String?         @unique // Identificador de sesión para compatibilidad
-  whatsappQr            String?         @db.Text
+  whatsappPhoneNumberId String?        @unique // ID del número de teléfono en Meta Cloud API
+  whatsappWabaId        String? // WhatsApp Business Account ID (WABA)
+  whatsappAccessToken   String?        @db.Text // Token permanente de System User de Meta
+  whatsappPhone         String? // Número telefónico visible (ej: +5491155550199)
+  whatsappStatus        WhatsAppStatus @default(DISCONNECTED)
+  whatsappSessionId     String?        @unique // Identificador de sesión para compatibilidad
+  whatsappQr            String?        @db.Text
 
-  
   // AI Bot & Multi-Tenant Training Configuration (Gestión Superadmin)
-  geminiApiKey      String?         @db.Text
-  geminiModel       String          @default("gemini-3.8-flash")
-  aiTemperature     Float           @default(0.2)
-  aiSystemPrompt    String?         @db.Text
-  aiPrompt          String?         @db.Text
-  aiEnabled         Boolean         @default(true)
-  
-  createdAt         DateTime        @default(now())
-  updatedAt         DateTime        @updatedAt
+  geminiApiKey   String? @db.Text
+  geminiModel    String  @default("gemini-3.8-flash")
+  aiTemperature  Float   @default(0.2)
+  aiSystemPrompt String? @db.Text
+  aiPrompt       String? @db.Text
+  aiEnabled      Boolean @default(true)
 
-  users             User[]
-  customers         Customer[]
-  equipments        Equipment[]
-  conversations     Conversation[]
-  tickets           Ticket[]
-  messages          Message[]
-  auditLogs         AuditLog[]
-  notifications     Notification[]
-  aiRules           AiRule[]
-  aiKnowledgeItems  AiKnowledgeItem[]
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  users              User[]
+  customers          Customer[]
+  equipments         Equipment[]
+  conversations      Conversation[]
+  tickets            Ticket[]
+  messages           Message[]
+  auditLogs          AuditLog[]
+  notifications      Notification[]
+  aiRules            AiRule[]
+  aiKnowledgeItems   AiKnowledgeItem[]
   aiTrainingExamples AiTrainingExample[]
-  erpIntegration    ErpIntegration?
-  problemTypes      ProblemType[]
-  whatsappAgents    WhatsAppAgent[]
+  erpIntegration     ErpIntegration?
+  problemTypes       ProblemType[]
+  whatsappAgents     WhatsAppAgent[]
 
   @@map("tenants")
 }
 
 model WhatsAppAgent {
-  id                    String          @id @default(uuid())
-  tenantId              String
-  tenant                Tenant          @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  id       String @id @default(uuid())
+  tenantId String
+  tenant   Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
 
-  code                  String          // ej: "technical-service", "accounting"
-  name                  String          // ej: "Agente Servicio Técnico"
-  area                  AgentArea       @default(TECHNICAL_SERVICE)
-  isActive              Boolean         @default(true)
-  isDefault             Boolean         @default(false)
+  code      String // ej: "technical-service", "accounting"
+  name      String // ej: "Agente Servicio Técnico"
+  area      AgentArea @default(TECHNICAL_SERVICE)
+  isActive  Boolean   @default(true)
+  isDefault Boolean   @default(false)
 
   // Credenciales Meta WhatsApp Cloud API de este teléfono/agente
-  whatsappPhoneNumberId String?         @unique
+  whatsappPhoneNumberId String?        @unique
   whatsappWabaId        String?
-  whatsappAccessToken   String?         @db.Text
+  whatsappAccessToken   String?        @db.Text
   whatsappPhone         String?
-  whatsappStatus        WhatsAppStatus  @default(DISCONNECTED)
+  whatsappStatus        WhatsAppStatus @default(DISCONNECTED)
 
   // Configuración del agente IA propio de este teléfono
-  geminiApiKey          String?         @db.Text
-  geminiModel           String          @default("gemini-3.8-flash")
-  aiTemperature         Float           @default(0.2)
-  aiSystemPrompt        String?         @db.Text
-  aiEnabled             Boolean         @default(true)
-  aiContextHours        Int             @default(24) // Ventana de memoria para Servicio Técnico (horas)
-  aiResponseDelaySeconds Int            @default(60) // Retardo controlado de envío para Servicio Técnico (segundos)
+  geminiApiKey           String? @db.Text
+  geminiModel            String  @default("gemini-3.8-flash")
+  aiTemperature          Float   @default(0.2)
+  aiSystemPrompt         String? @db.Text
+  aiEnabled              Boolean @default(true)
+  aiContextHours         Int     @default(24) // Ventana de memoria para Servicio Técnico (horas)
+  aiResponseDelaySeconds Int     @default(60) // Retardo controlado de envío para Servicio Técnico (segundos)
 
-  createdAt             DateTime        @default(now())
-  updatedAt             DateTime        @updatedAt
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
 
-  conversations         Conversation[]
-  tickets               Ticket[]
-  aiRules               AiRule[]
-  aiKnowledgeItems      AiKnowledgeItem[]
-  aiTrainingExamples    AiTrainingExample[]
+  conversations      Conversation[]
+  tickets            Ticket[]
+  aiRules            AiRule[]
+  aiKnowledgeItems   AiKnowledgeItem[]
+  aiTrainingExamples AiTrainingExample[]
 
   @@unique([tenantId, code])
   @@index([tenantId, area, isActive])
@@ -195,24 +195,27 @@ model WhatsAppAgent {
 }
 
 model User {
-  id                    String         @id @default(uuid())
-  tenantId              String?
-  tenant                Tenant?        @relation(fields: [tenantId], references: [id], onDelete: Cascade)
-  
-  name                  String
-  email                 String         @unique
-  password              String
-  role                  Role           @default(AGENT)
-  isActive              Boolean        @default(true)
-  useCustomPermissions  Boolean        @default(false)
-  
-  createdAt             DateTime       @default(now())
-  updatedAt             DateTime       @updatedAt
+  id       String  @id @default(uuid())
+  tenantId String?
+  tenant   Tenant? @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  name                 String
+  email                String      @unique
+  password             String
+  // Default legacy: no usar OPERATOR aquí en el mismo deploy que lo agrega al enum (Postgres lo rechaza).
+  role                 Role        @default(AGENT)
+  // Módulos a los que accede un OPERATOR. ADMIN y SUPER_ADMIN acceden a todos (se guarda vacío).
+  areas                AgentArea[] @default([])
+  isActive             Boolean     @default(true)
+  useCustomPermissions Boolean     @default(false)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
 
   // Relaciones
-  sentMessages          Message[]      @relation("UserSentMessages")
-  assignedConversations Conversation[] @relation("UserAssignedConversations")
-  assignedTickets       Ticket[]       @relation("TechnicianAssignedTickets")
+  sentMessages          Message[]        @relation("UserSentMessages")
+  assignedConversations Conversation[]   @relation("UserAssignedConversations")
+  assignedTickets       Ticket[]         @relation("TechnicianAssignedTickets")
   auditLogs             AuditLog[]
   notifications         Notification[]
   userPermissions       UserPermission[]
@@ -226,15 +229,15 @@ model User {
 // ----------------------------------------------------
 
 model Permission {
-  id          String           @id @default(uuid())
-  code        String           @unique // ej: "READ_CHATS", "SEND_CHAT_MESSAGE"
+  id          String   @id @default(uuid())
+  code        String   @unique // ej: "READ_CHATS", "SEND_CHAT_MESSAGE"
   name        String
   description String?
-  category    String           // "chat", "tickets", "equipments", "admin", "technical_service"
-  createdAt   DateTime         @default(now())
+  category    String // "chat", "tickets", "equipments", "admin", "technical_service"
+  createdAt   DateTime @default(now())
 
-  roles       RolePermission[]
-  users       UserPermission[]
+  roles RolePermission[]
+  users UserPermission[]
 
   @@map("permissions")
 }
@@ -263,19 +266,19 @@ model UserPermission {
 // ----------------------------------------------------
 
 model AuditLog {
-  id        String   @id @default(uuid())
-  tenantId  String?
-  tenant    Tenant?  @relation(fields: [tenantId], references: [id], onDelete: Cascade)
-  
-  userId    String?
-  user      User?    @relation(fields: [userId], references: [id], onDelete: SetNull)
-  
-  action    String   // "CREATE", "UPDATE", "DELETE", "LOGIN", "TICKET_ESCALATED"
-  entity    String   // "User", "Ticket", "Conversation", "Equipment"
+  id       String  @id @default(uuid())
+  tenantId String?
+  tenant   Tenant? @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  userId String?
+  user   User?   @relation(fields: [userId], references: [id], onDelete: SetNull)
+
+  action    String // "CREATE", "UPDATE", "DELETE", "LOGIN", "TICKET_ESCALATED"
+  entity    String // "User", "Ticket", "Conversation", "Equipment"
   entityId  String?
   payload   Json?
   ipAddress String?
-  
+
   createdAt DateTime @default(now())
 
   @@index([tenantId, entity])
@@ -288,19 +291,20 @@ model AuditLog {
 // ----------------------------------------------------
 
 model Notification {
-  id        String   @id @default(uuid())
-  tenantId  String
-  tenant    Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
-  
-  userId    String?  // Null si es broadcast a todos los agentes del tenant
-  user      User?    @relation(fields: [userId], references: [id], onDelete: Cascade)
-  
-  type      String   // "ticket.escalated", "chat.new_message", "whatsapp.disconnected"
-  title     String
-  body      String   @db.Text
-  link      String?
-  isRead    Boolean  @default(false)
-  
+  id       String @id @default(uuid())
+  tenantId String
+  tenant   Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  userId String? // Null si es broadcast a todos los agentes del tenant
+  user   User?   @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  type   String // "ticket.escalated", "chat.new_message", "whatsapp.disconnected"
+  area   AgentArea? // Null = visible para toda la empresa; con valor = solo usuarios de ese módulo
+  title  String
+  body   String     @db.Text
+  link   String?
+  isRead Boolean    @default(false)
+
   createdAt DateTime @default(now())
 
   @@index([tenantId, userId, isRead])
@@ -312,22 +316,22 @@ model Notification {
 // ----------------------------------------------------
 
 model Customer {
-  id            String         @id @default(uuid())
-  tenantId      String
-  tenant        Tenant         @relation(fields: [tenantId], references: [id], onDelete: Cascade)
-  
-  externalCode  String?        // Código de cliente en ERP externo (ej. COD_CLIENT de Tango / HelpCopies ERP)
-  name          String
-  phone         String         // Número normalizado E.164 (ej. +54911...)
-  email         String?
-  companyName   String?
-  cuit          String?
-  address       String?
-  locality      String?
-  notes         String?        @db.Text
-  
-  createdAt     DateTime       @default(now())
-  updatedAt     DateTime       @updatedAt
+  id       String @id @default(uuid())
+  tenantId String
+  tenant   Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  externalCode String? // Código de cliente en ERP externo (ej. COD_CLIENT de Tango / HelpCopies ERP)
+  name         String
+  phone        String // Número normalizado E.164 (ej. +54911...)
+  email        String?
+  companyName  String?
+  cuit         String?
+  address      String?
+  locality     String?
+  notes        String? @db.Text
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
 
   equipments    Equipment[]
   conversations Conversation[]
@@ -340,27 +344,27 @@ model Customer {
 }
 
 model Equipment {
-  id             String          @id @default(uuid())
-  tenantId       String
-  tenant         Tenant          @relation(fields: [tenantId], references: [id], onDelete: Cascade)
-  
-  customerId     String
-  customer       Customer        @relation(fields: [customerId], references: [id], onDelete: Cascade)
-  
-  externalCode   String?         // ID o código único del equipo en HelpCopies ERP
-  clientCode     String?         // COD_CLIENT de referencia para ETL mensual
-  name           String          // Nombre descriptivo (ej: Ricoh MP 301, Ecoflex 3000)
+  id       String @id @default(uuid())
+  tenantId String
+  tenant   Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  customerId String
+  customer   Customer @relation(fields: [customerId], references: [id], onDelete: Cascade)
+
+  externalCode   String? // ID o código único del equipo en HelpCopies ERP
+  clientCode     String? // COD_CLIENT de referencia para ETL mensual
+  name           String // Nombre descriptivo (ej: Ricoh MP 301, Ecoflex 3000)
   brand          String?
   model          String?
   serialNumber   String?
-  specifications Json?           // Atributos variables (potencia, voltaje, año, etc.)
+  specifications Json? // Atributos variables (potencia, voltaje, año, etc.)
   notes          String?         @db.Text
   status         EquipmentStatus @default(ACTIVE)
-  
-  createdAt      DateTime        @default(now())
-  updatedAt      DateTime        @updatedAt
 
-  tickets        Ticket[]
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  tickets Ticket[]
 
   @@index([tenantId, customerId])
   @@index([tenantId, serialNumber])
@@ -373,31 +377,31 @@ model Equipment {
 // ----------------------------------------------------
 
 model Conversation {
-  id              String             @id @default(uuid())
-  tenantId        String
-  tenant          Tenant             @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  id       String @id @default(uuid())
+  tenantId String
+  tenant   Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
 
-  agentId         String?
-  agent           WhatsAppAgent?     @relation(fields: [agentId], references: [id], onDelete: SetNull)
-  
-  customerId      String
-  customer        Customer           @relation(fields: [customerId], references: [id], onDelete: Cascade)
-  
-  status          ConversationStatus @default(BOT_HANDLING)
-  
+  agentId String?
+  agent   WhatsAppAgent? @relation(fields: [agentId], references: [id], onDelete: SetNull)
+
+  customerId String
+  customer   Customer @relation(fields: [customerId], references: [id], onDelete: Cascade)
+
+  status ConversationStatus @default(BOT_HANDLING)
+
   // Usuario humano asignado actualmente (si aplica)
-  assignedUserId  String?
-  assignedUser    User?              @relation("UserAssignedConversations", fields: [assignedUserId], references: [id])
-  
-  // Resumen del problema generado por la IA al transferir
-  aiDiagnostic    String?            @db.Text
-  
-  lastMessageAt   DateTime           @default(now())
-  createdAt       DateTime           @default(now())
-  updatedAt       DateTime           @updatedAt
+  assignedUserId String?
+  assignedUser   User?   @relation("UserAssignedConversations", fields: [assignedUserId], references: [id])
 
-  messages        Message[]
-  tickets         Ticket[]
+  // Resumen del problema generado por la IA al transferir
+  aiDiagnostic String? @db.Text
+
+  lastMessageAt DateTime @default(now())
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  messages Message[]
+  tickets  Ticket[]
 
   @@index([tenantId, status])
   @@index([tenantId, customerId])
@@ -406,25 +410,25 @@ model Conversation {
 }
 
 model Message {
-  id                String       @id @default(uuid())
-  tenantId          String
-  tenant            Tenant       @relation(fields: [tenantId], references: [id], onDelete: Cascade)
-  
-  conversationId    String
-  conversation      Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
-  
-  senderType        SenderType
-  
+  id       String @id @default(uuid())
+  tenantId String
+  tenant   Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  conversationId String
+  conversation   Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+
+  senderType SenderType
+
   // IMPORTANTE: Si senderType == AGENT, aquí queda registrado QUÉ usuario lo envió
-  senderUserId      String?
-  senderUser        User?        @relation("UserSentMessages", fields: [senderUserId], references: [id])
-  
-  content           String       @db.Text
+  senderUserId String?
+  senderUser   User?   @relation("UserSentMessages", fields: [senderUserId], references: [id])
+
+  content           String  @db.Text
   whatsappMessageId String?
   mediaUrl          String?
   mediaType         String?
-  
-  createdAt         DateTime     @default(now())
+
+  createdAt DateTime @default(now())
 
   @@index([tenantId, conversationId])
   @@index([senderUserId])
@@ -436,43 +440,43 @@ model Message {
 // ----------------------------------------------------
 
 model Ticket {
-  id                   String         @id @default(uuid())
-  tenantId             String
-  tenant               Tenant         @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  id       String @id @default(uuid())
+  tenantId String
+  tenant   Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
 
-  agentId              String?
-  agent                WhatsAppAgent? @relation(fields: [agentId], references: [id], onDelete: SetNull)
-  
-  customerId           String
-  customer             Customer       @relation(fields: [customerId], references: [id], onDelete: Cascade)
-  
-  equipmentId          String?
-  equipment            Equipment?     @relation(fields: [equipmentId], references: [id], onDelete: SetNull)
-  
-  conversationId       String?
-  conversation         Conversation?  @relation(fields: [conversationId], references: [id], onDelete: SetNull)
-  
-  title                String
-  description          String         @db.Text
-  aiDiagnostic         String?        @db.Text // Diagnóstico preliminar que generó la IA
-  
-  serviceType          ServiceType    // REMOTE_WHATSAPP o ONSITE_PHYSICAL
-  priority             TicketPriority @default(MEDIUM)
-  status               TicketStatus   @default(OPEN)
-  source               TicketSource   @default(AI_WHATSAPP)
-  reason               TicketReason   @default(OTHER)
-  
-  serviceOrderNumber   String?        // Número de orden de servicio (ERP Tango u orden interna)
-  scheduledDate        DateTime?      // Fecha programada de visita técnica
+  agentId String?
+  agent   WhatsAppAgent? @relation(fields: [agentId], references: [id], onDelete: SetNull)
+
+  customerId String
+  customer   Customer @relation(fields: [customerId], references: [id], onDelete: Cascade)
+
+  equipmentId String?
+  equipment   Equipment? @relation(fields: [equipmentId], references: [id], onDelete: SetNull)
+
+  conversationId String?
+  conversation   Conversation? @relation(fields: [conversationId], references: [id], onDelete: SetNull)
+
+  title        String
+  description  String  @db.Text
+  aiDiagnostic String? @db.Text // Diagnóstico preliminar que generó la IA
+
+  serviceType ServiceType // REMOTE_WHATSAPP o ONSITE_PHYSICAL
+  priority    TicketPriority @default(MEDIUM)
+  status      TicketStatus   @default(OPEN)
+  source      TicketSource   @default(AI_WHATSAPP)
+  reason      TicketReason   @default(OTHER)
+
+  serviceOrderNumber   String? // Número de orden de servicio (ERP Tango u orden interna)
+  scheduledDate        DateTime? // Fecha programada de visita técnica
   problemTypeId        String?
-  problemType          ProblemType?   @relation(fields: [problemTypeId], references: [id], onDelete: SetNull)
+  problemType          ProblemType? @relation(fields: [problemTypeId], references: [id], onDelete: SetNull)
   assignedTechnicianId String?
-  assignedTechnician   User?          @relation("TechnicianAssignedTickets", fields: [assignedTechnicianId], references: [id])
-  
-  resolutionNotes      String?        @db.Text
-  
-  createdAt            DateTime       @default(now())
-  updatedAt            DateTime       @updatedAt
+  assignedTechnician   User?        @relation("TechnicianAssignedTickets", fields: [assignedTechnicianId], references: [id])
+
+  resolutionNotes String? @db.Text
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
 
   @@index([tenantId, customerId])
   @@index([tenantId, status])
@@ -503,17 +507,17 @@ model AiRule {
 }
 
 model AiKnowledgeItem {
-  id          String         @id @default(uuid())
-  tenantId    String
-  tenant      Tenant         @relation(fields: [tenantId], references: [id], onDelete: Cascade)
-  agentId     String?
-  agent       WhatsAppAgent? @relation(fields: [agentId], references: [id], onDelete: Cascade)
-  question    String         @db.Text
-  answer      String         @db.Text
-  tags        String[]
-  isActive    Boolean        @default(true)
-  createdAt   DateTime       @default(now())
-  updatedAt   DateTime       @updatedAt
+  id        String         @id @default(uuid())
+  tenantId  String
+  tenant    Tenant         @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  agentId   String?
+  agent     WhatsAppAgent? @relation(fields: [agentId], references: [id], onDelete: Cascade)
+  question  String         @db.Text
+  answer    String         @db.Text
+  tags      String[]
+  isActive  Boolean        @default(true)
+  createdAt DateTime       @default(now())
+  updatedAt DateTime       @updatedAt
 
   @@index([tenantId, isActive])
   @@index([agentId, isActive])
@@ -543,38 +547,38 @@ model AiTrainingExample {
 // ----------------------------------------------------
 
 model ErpIntegration {
-  id                 String      @id @default(uuid())
-  tenantId           String      @unique
-  tenant             Tenant      @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  id       String @id @default(uuid())
+  tenantId String @unique
+  tenant   Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
 
-  baseUrl            String?     @default("https://api.helpcopies.com/api")
-  authType           ErpAuthType @default(BEARER_TOKEN)
-  apiKey             String?     @db.Text
-  apiKeyHeader       String      @default("x-api-key")
-  loginEndpoint      String?     @default("/auth/login")
-  username           String?
-  password           String?     @db.Text
+  baseUrl       String?     @default("https://api.helpcopies.com/api")
+  authType      ErpAuthType @default(BEARER_TOKEN)
+  apiKey        String?     @db.Text
+  apiKeyHeader  String      @default("x-api-key")
+  loginEndpoint String?     @default("/auth/login")
+  username      String?
+  password      String?     @db.Text
 
-  customersEndpoint  String      @default("/clients")
-  equipmentsEndpoint String      @default("/machines")
-  problemsEndpoint   String      @default("/problems")
+  customersEndpoint  String @default("/clients")
+  equipmentsEndpoint String @default("/machines")
+  problemsEndpoint   String @default("/problems")
 
-  autoSyncMonthly    Boolean     @default(true)
-  isActive           Boolean     @default(false)
-  lastSyncAt         DateTime?
-  lastSyncStatus     String?
-  lastSyncSummary    Json?
+  autoSyncMonthly Boolean   @default(true)
+  isActive        Boolean   @default(false)
+  lastSyncAt      DateTime?
+  lastSyncStatus  String?
+  lastSyncSummary Json?
 
-  createdAt          DateTime    @default(now())
-  updatedAt          DateTime    @updatedAt
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
 
   @@map("erp_integrations")
 }
 
 model ProblemType {
-  id                 String       @id @default(uuid())
-  tenantId           String
-  tenant             Tenant       @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  id       String @id @default(uuid())
+  tenantId String
+  tenant   Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
 
   externalCode       String?
   name               String
@@ -583,10 +587,10 @@ model ProblemType {
   defaultServiceType ServiceType  @default(ONSITE_PHYSICAL)
   isActive           Boolean      @default(true)
 
-  createdAt          DateTime     @default(now())
-  updatedAt          DateTime     @updatedAt
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
 
-  tickets            Ticket[]
+  tickets Ticket[]
 
   @@index([tenantId, externalCode])
   @@index([tenantId, isActive])

@@ -8,7 +8,8 @@ import {
 import { AgentArea, WhatsAppStatus } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { AuditService } from '../audit/audit.service';
-import { UpdateWhatsAppConfigDto } from '../tenants/dto/update-whatsapp-config.dto';
+import { UpdateWhatsAppConfigDto } from './dto/update-whatsapp-config.dto';
+import { ASSIGNABLE_AREAS } from '../auth/area-access.helper';
 import { CreateAgentDto, UpdateAgentDto } from './dto/agent.dto';
 import { ensureDefaultTechnicalAgent } from './agents.helper';
 
@@ -20,6 +21,25 @@ export class AgentsService {
     private readonly prisma: PrismaService,
     private readonly auditService: AuditService,
   ) {}
+
+  /**
+   * Líneas visibles para un operador: solo las de sus módulos y sin datos de configuración
+   * (tokens, prompt ni entrenamiento). Se usa para el selector de chat.
+   */
+  async listAgentLines(tenantId: string, areas: AgentArea[]) {
+    return this.prisma.whatsAppAgent.findMany({
+      where: { tenantId, isActive: true, area: { in: areas } },
+      orderBy: [{ isDefault: 'desc' }, { createdAt: 'asc' }],
+      select: {
+        id: true,
+        name: true,
+        area: true,
+        whatsappPhone: true,
+        whatsappStatus: true,
+        isActive: true,
+      },
+    });
+  }
 
   async listAgents(tenantId: string) {
     await ensureDefaultTechnicalAgent(this.prisma, tenantId);
@@ -63,6 +83,17 @@ export class AgentsService {
       throw new ConflictException(`Ya existe un agente con el código '${code}'`);
     }
 
+    // Un módulo por área asignable: la configuración de IA de cada área apunta a un único módulo
+    if (dto.area && ASSIGNABLE_AREAS.includes(dto.area)) {
+      const sameArea = await this.prisma.whatsAppAgent.findFirst({
+        where: { tenantId, area: dto.area },
+        select: { name: true },
+      });
+      if (sameArea) {
+        throw new ConflictException(`Ya existe el módulo de esta área ('${sameArea.name}')`);
+      }
+    }
+
     if (dto.whatsappPhoneNumberId?.trim()) {
       const takenPhone = await this.prisma.whatsAppAgent.findUnique({
         where: { whatsappPhoneNumberId: dto.whatsappPhoneNumberId.trim() },
@@ -89,7 +120,8 @@ export class AgentsService {
         whatsappWabaId: dto.whatsappWabaId?.trim() || null,
         whatsappAccessToken: dto.whatsappAccessToken?.trim() || null,
         whatsappStatus: isConnected ? WhatsAppStatus.CONNECTED : WhatsAppStatus.DISCONNECTED,
-        aiEnabled: dto.aiEnabled ?? true,
+        // IA desactivada hasta que el Superadmin la configure y entrene
+        aiEnabled: dto.aiEnabled ?? false,
         aiSystemPrompt: dto.aiSystemPrompt?.trim() || null,
       },
       include: {
@@ -244,6 +276,17 @@ export class AgentsService {
   async deleteAgent(tenantId: string, agentId: string, actorUserId?: string) {
     const existing = await this.prisma.whatsAppAgent.findFirst({
       where: { id: agentId, tenantId },
+      include: {
+        _count: {
+          select: {
+            conversations: true,
+            tickets: true,
+            aiRules: true,
+            aiKnowledgeItems: true,
+            aiTrainingExamples: true,
+          },
+        },
+      },
     });
     if (!existing) {
       throw new NotFoundException('Agente no encontrado');
@@ -252,6 +295,14 @@ export class AgentsService {
     if (existing.isDefault || existing.area === AgentArea.TECHNICAL_SERVICE) {
       throw new ForbiddenException(
         'El agente principal de Servicio Técnico está protegido y no puede eliminarse.',
+      );
+    }
+
+    // Borrar la línea eliminaría en cascada su entrenamiento IA: solo se permite si está vacía
+    const hasData = Object.values(existing._count).some((count) => count > 0);
+    if (hasData) {
+      throw new ForbiddenException(
+        'El módulo tiene entrenamiento de IA o conversaciones y no puede eliminarse. Desactivalo en su lugar.',
       );
     }
 

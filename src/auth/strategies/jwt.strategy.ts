@@ -5,6 +5,7 @@ import { ConfigService } from '@nestjs/config';
 import { PrismaService } from '../../prisma/prisma.service';
 import { Role } from '@prisma/client';
 import { getPrimaryTenant, resolveEffectivePermissions } from '../permissions.helper';
+import { resolveUserAreas } from '../area-access.helper';
 
 export interface JwtPayload {
   sub: string;
@@ -57,6 +58,7 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
       tenantId: user.tenantId ?? effectiveTenant?.id ?? null,
       tenant: effectiveTenant,
       permissions,
+      areas: resolveUserAreas(user),
     };
   }
 }

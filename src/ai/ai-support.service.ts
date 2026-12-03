@@ -3,8 +3,7 @@ import { ConfigService } from '@nestjs/config';
 import { GoogleGenAI } from '@google/genai';
 import { PrismaService } from '../prisma/prisma.service';
 import { AuditService } from '../audit/audit.service';
-import { NotificationsService } from '../notifications/notifications.service';
-import { EventsGateway } from '../notifications/events.gateway';
+import { ConversationEventsPublisher } from '../notifications/conversation-events.publisher';
 import { MetaCloudApiService } from '../whatsapp/providers/meta-cloud-api.service';
 import {
   ConversationStatus,
@@ -27,6 +26,10 @@ import {
   TICKET_ESCALATION_PROTOCOL,
 } from './ai-prompt.helper';
 import { resolveTenantAgent } from '../agents/agents.helper';
+import { hasConversationMemory } from '../agents/conversation-memory.policy';
+import { usesTechnicalSupportTools } from './technical-support-tools.policy';
+import { ModuleHandoffService } from './module-handoff.service';
+import { buildModuleConversationContext, generateModuleAiReply } from './module-ai.helper';
 
 interface EscalationPayloadData {
   ticketAction?: 'CREATE' | 'APPEND_NOTES';
@@ -50,6 +53,8 @@ interface PreparedCustomerReply {
   replyText: string;
   shouldEscalate: boolean;
   escalationData?: EscalationPayloadData;
+  /** Módulos sin tickets: motivo para derivar el chat a una persona. */
+  handoffReason?: string | null;
 }
 
 interface PendingReplyEntry {
@@ -68,9 +73,9 @@ export class AiSupportService implements OnModuleDestroy {
     private readonly configService: ConfigService,
     private readonly prisma: PrismaService,
     private readonly auditService: AuditService,
-    private readonly notificationsService: NotificationsService,
-    private readonly eventsGateway: EventsGateway,
+    private readonly conversationEvents: ConversationEventsPublisher,
     private readonly metaCloudApiService: MetaCloudApiService,
+    private readonly moduleHandoff: ModuleHandoffService,
   ) {}
 
   onModuleDestroy() {
@@ -105,8 +110,8 @@ export class AiSupportService implements OnModuleDestroy {
   }) {
     const { tenantId, agentId, conversationId } = params;
     const resolvedAgent = await resolveTenantAgent(this.prisma, tenantId, { agentId });
-    const isTechnicalService = resolvedAgent?.area === 'TECHNICAL_SERVICE';
-    const delaySeconds = isTechnicalService ? (resolvedAgent?.aiResponseDelaySeconds ?? 60) : 0;
+    const hasMemory = hasConversationMemory(resolvedAgent?.area);
+    const delaySeconds = hasMemory ? (resolvedAgent?.aiResponseDelaySeconds ?? 60) : 0;
 
     if (delaySeconds <= 0) {
       return this.processCustomerMessage(params);
@@ -188,16 +193,17 @@ export class AiSupportService implements OnModuleDestroy {
     const { tenantId, agentId, conversationId, customerId, messageText } = params;
 
     const resolvedAgent = await resolveTenantAgent(this.prisma, tenantId, { agentId });
-    const isTechnicalService = resolvedAgent?.area === 'TECHNICAL_SERVICE';
+    const hasMemory = hasConversationMemory(resolvedAgent?.area);
+    const isTechnical = usesTechnicalSupportTools(resolvedAgent?.area);
     const contextHours = resolvedAgent?.aiContextHours ?? 24;
-    const messageSince = isTechnicalService
+    const messageSince = hasMemory
       ? new Date(Date.now() - contextHours * 60 * 60 * 1000)
       : undefined;
 
     const [customer, tenant, agentWithTraining, recentMessages] = await Promise.all([
       this.prisma.customer.findUnique({
         where: { id: customerId },
-        include: { equipments: true },
+        include: { equipments: isTechnical },
       }),
       this.prisma.tenant.findUnique({
         where: { id: tenantId },
@@ -205,7 +211,9 @@ export class AiSupportService implements OnModuleDestroy {
           aiRules: { where: { isActive: true }, orderBy: { priority: 'asc' } },
           aiKnowledgeItems: { where: { isActive: true } },
           aiTrainingExamples: { where: { isApproved: true }, take: 5 },
-          problemTypes: { where: { isActive: true }, orderBy: { name: 'asc' } },
+          problemTypes: isTechnical
+            ? { where: { isActive: true }, orderBy: { name: 'asc' } }
+            : false,
         },
       }),
       resolvedAgent
@@ -224,7 +232,7 @@ export class AiSupportService implements OnModuleDestroy {
           ...(messageSince ? { createdAt: { gte: messageSince } } : {}),
         },
         orderBy: { createdAt: 'desc' },
-        take: isTechnicalService ? 20 : 8,
+        take: hasMemory ? 20 : 8,
       }),
     ]);
 
@@ -254,7 +262,7 @@ export class AiSupportService implements OnModuleDestroy {
         data: { status: ConversationStatus.WAITING_AGENT },
       });
 
-      await this.notificationsService.notify({
+      await this.conversationEvents.notify(conversationId, {
         tenantId,
         type: 'chat.waiting_agent',
         title: `Mensaje de ${customer.name} (IA desactivada)`,
@@ -262,7 +270,7 @@ export class AiSupportService implements OnModuleDestroy {
         link: `/chat/${conversationId}`,
       });
 
-      this.eventsGateway.emitToTenant(tenantId, 'chat:conversation_updated', {
+      await this.conversationEvents.emit(tenantId, conversationId, 'chat:conversation_updated', {
         conversationId,
         status: ConversationStatus.WAITING_AGENT,
       });
@@ -270,6 +278,24 @@ export class AiSupportService implements OnModuleDestroy {
     }
 
     const orderedHistory = [...recentMessages].reverse();
+
+    if (!isTechnical) {
+      const moduleReply = await this.runModuleAiReply({
+        ai: effectiveAi,
+        contactName: customer.name,
+        recentMessages: orderedHistory,
+        latestMessage: messageText,
+      });
+      return {
+        tenantId,
+        agentId: agentWithTraining?.id,
+        conversationId,
+        customer: { id: customer.id, name: customer.name, phone: customer.phone },
+        replyText: moduleReply.replyText,
+        shouldEscalate: false,
+        handoffReason: moduleReply.handoffReason,
+      };
+    }
 
     const { replyText, shouldEscalate, escalationData } = await this.runAiDiagnostic({
       tenant: effectiveAi,
@@ -295,6 +321,15 @@ export class AiSupportService implements OnModuleDestroy {
 
   private async dispatchPreparedReply(prepared: PreparedCustomerReply) {
     const { tenantId, agentId, conversationId, customer, replyText, shouldEscalate, escalationData } = prepared;
+
+    if (prepared.handoffReason) {
+      await this.moduleHandoff.handOffToHuman({
+        tenantId,
+        conversationId,
+        customerName: customer.name,
+        reason: prepared.handoffReason,
+      });
+    }
 
     if (escalationData && (shouldEscalate || escalationData.ticketAction === 'APPEND_NOTES' || escalationData.ticketAction === 'CREATE')) {
       await this.escalateToHuman({
@@ -337,7 +372,7 @@ export class AiSupportService implements OnModuleDestroy {
       text: replyText,
     });
 
-    this.eventsGateway.emitToTenant(tenantId, 'chat:new_message', {
+    await this.conversationEvents.emit(tenantId, conversationId, 'chat:new_message', {
       conversationId,
       customer: {
         id: customer.id,
@@ -348,6 +383,40 @@ export class AiSupportService implements OnModuleDestroy {
     });
 
     return botMessage;
+  }
+
+  /**
+   * IA de módulos sin herramientas técnicas (ej. Contadores): responde solo con su entrenamiento,
+   * sin buscar clientes ni equipos ni crear tickets. Sin Gemini disponible, deriva a una persona.
+   */
+  private async runModuleAiReply(params: {
+    ai: any;
+    contactName: string;
+    recentMessages: Array<{ senderType: SenderType; content: string }>;
+    latestMessage: string;
+  }): Promise<{ replyText: string; handoffReason: string | null }> {
+    const { ai, contactName, recentMessages, latestMessage } = params;
+    const apiKey = ai.geminiApiKey?.trim() || this.configService.get<string>('GEMINI_API_KEY');
+
+    if (apiKey && apiKey !== 'your-gemini-api-key') {
+      try {
+        const reply = await generateModuleAiReply({
+          apiKey,
+          preferredModel: resolveGeminiModel(ai.geminiModel, this.configService.get<string>('GEMINI_MODEL')),
+          systemInstruction: buildTenantAiSystemInstructions(ai, { latestMessage }),
+          userContext: buildModuleConversationContext({ contactName, recentMessages, latestMessage }),
+          temperature: ai.aiTemperature ?? 0.2,
+        });
+        if (reply.replyText) return reply;
+      } catch (err: any) {
+        this.logger.error(`Error en Gemini API (módulo) para '${ai.name}': ${err.message}`);
+      }
+    }
+
+    return {
+      replyText: `Hola ${contactName}, gracias por escribir a ${ai.name}. En este momento derivamos tu consulta a una persona de nuestro equipo para asistirte a la brevedad.`,
+      handoffReason: 'Sin respuesta automática de la IA (derivación directa)',
+    };
   }
 
   /**
@@ -633,7 +702,7 @@ export class AiSupportService implements OnModuleDestroy {
         });
       }
 
-      await this.notificationsService.notify({
+      await this.conversationEvents.notify(conversationId, {
         tenantId,
         type: 'ticket.updated',
         title: `Nota agregada al Ticket #${updatedTicket.id.slice(-4).toUpperCase()}`,
@@ -641,7 +710,7 @@ export class AiSupportService implements OnModuleDestroy {
         link: `/tickets`,
       });
 
-      this.eventsGateway.emitToTenant(tenantId, 'chat:conversation_updated', {
+      await this.conversationEvents.emit(tenantId, conversationId, 'chat:conversation_updated', {
         conversationId,
         ...(shouldEscalate ? { status: ConversationStatus.WAITING_AGENT } : {}),
         aiDiagnostic: updatedDiagnostic,
@@ -699,7 +768,7 @@ export class AiSupportService implements OnModuleDestroy {
         ? 'Visita Presencial en Local'
         : 'Soporte Remoto por WhatsApp';
 
-    await this.notificationsService.notify({
+    await this.conversationEvents.notify(conversationId, {
       tenantId,
       type: 'ticket.escalated',
       title: `Ticket #${ticket.id.slice(-4).toUpperCase()} creado por IA (${modalityText})`,
@@ -707,7 +776,7 @@ export class AiSupportService implements OnModuleDestroy {
       link: `/tickets`,
     });
 
-    this.eventsGateway.emitToTenant(tenantId, 'chat:conversation_updated', {
+    await this.conversationEvents.emit(tenantId, conversationId, 'chat:conversation_updated', {
       conversationId,
       status: ConversationStatus.WAITING_AGENT,
       aiDiagnostic: diagnosticSummary,

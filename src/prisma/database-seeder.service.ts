@@ -8,6 +8,7 @@ import {
 } from '../auth/constants/permissions.constant';
 import { DEFAULT_GEMINI_MODEL } from '../ai/ai-prompt.helper';
 import { ensureDefaultTechnicalAgent } from '../agents/agents.helper';
+import { migrateLegacyOperatorRoles } from '../users/legacy-operator-role.migration';
 
 @Injectable()
 export class DatabaseSeederService implements OnApplicationBootstrap {
@@ -23,6 +24,10 @@ export class DatabaseSeederService implements OnApplicationBootstrap {
     try {
       await this.seedPermissionsAndRoles();
       await this.seedDefaultTenantAndUsers();
+      const migratedUsers = await migrateLegacyOperatorRoles(this.prisma);
+      if (migratedUsers > 0) {
+        this.logger.log(`✔ ${migratedUsers} usuario(s) migrados a Operador de Soporte Técnico.`);
+      }
       await this.seedSampleCustomerAndEquipments();
       this.logger.log('✔ Base de datos inicializada y verificada correctamente.');
     } catch (error) {
