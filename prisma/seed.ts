@@ -4,12 +4,9 @@ import {
   PERMISSION_DEFINITIONS,
   ROLE_DEFAULT_PERMISSIONS,
 } from '../src/auth/constants/permissions.constant';
-import { syncDatabaseUrlEnv } from '../src/prisma/database-url';
+import { createPostgresAdapter } from '../src/prisma/postgres-adapter';
 
-const databaseUrl = syncDatabaseUrlEnv();
-const prisma = new PrismaClient(
-  databaseUrl ? { datasources: { db: { url: databaseUrl } } } : undefined,
-);
+const prisma = new PrismaClient({ adapter: createPostgresAdapter() });
 
 async function main() {
   console.log('--- Iniciando Seeder Completo ---');
@@ -31,7 +28,9 @@ async function main() {
       },
     });
   }
-  console.log(`✔ ${PERMISSION_DEFINITIONS.length} Permisos base registrados/actualizados.`);
+  console.log(
+    `✔ ${PERMISSION_DEFINITIONS.length} Permisos base registrados/actualizados.`,
+  );
 
   // 2. Asociar permisos por defecto a cada Rol
   const allPermissions = await prisma.permission.findMany();
@@ -138,7 +137,9 @@ async function main() {
       },
     },
   });
-  console.log('✔ Usuarios inicializados: Únicamente superadmin@admin.com y admin@helpcopies.com.');
+  console.log(
+    '✔ Usuarios inicializados: Únicamente superadmin@admin.com y admin@helpcopies.com.',
+  );
 
   // 5. Cliente de Prueba y Equipos Técnicos
   const samplePhone = '+5491144442233';
@@ -172,7 +173,8 @@ async function main() {
           brand: 'Sonix Med',
           model: 'ECO-3000',
           serialNumber: 'ECO-9923',
-          notes: 'Equipo de diagnóstico ultrasónico de alta resolución. Último service en septiembre.',
+          notes:
+            'Equipo de diagnóstico ultrasónico de alta resolución. Último service en septiembre.',
         },
         {
           tenantId: tenant.id,

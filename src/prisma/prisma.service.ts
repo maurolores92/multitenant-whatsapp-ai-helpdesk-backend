@@ -1,6 +1,6 @@
 import { Injectable, OnModuleInit, OnModuleDestroy } from '@nestjs/common';
 import { PrismaClient } from '@prisma/client';
-import { syncDatabaseUrlEnv } from './database-url';
+import { createPostgresAdapter } from './postgres-adapter';
 
 @Injectable()
 export class PrismaService
@@ -8,8 +8,7 @@ export class PrismaService
   implements OnModuleInit, OnModuleDestroy
 {
   constructor() {
-    const url = syncDatabaseUrlEnv();
-    super(url ? { datasources: { db: { url } } } : undefined);
+    super({ adapter: createPostgresAdapter() });
   }
 
   async onModuleInit() {

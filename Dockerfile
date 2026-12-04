@@ -11,7 +11,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends openssl ca-cert
 WORKDIR /app
 
 # Copiar manifiestos y configuración de pnpm
-COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
+COPY package.json pnpm-lock.yaml pnpm-workspace.yaml prisma.config.ts ./
 COPY prisma ./prisma/
 
 # Instalar dependencias y generar cliente Prisma
@@ -34,11 +34,11 @@ WORKDIR /app
 
 ENV NODE_ENV=production
 
-COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
+COPY package.json pnpm-lock.yaml pnpm-workspace.yaml prisma.config.ts ./
 COPY prisma ./prisma/
 COPY --from=builder /app/node_modules ./node_modules
 COPY --from=builder /app/dist ./dist
 
 EXPOSE 5000
 
-CMD ["sh", "-c", "DB_URL=$(node -e \"process.stdout.write(require('./dist/src/prisma/database-url').resolveDatabaseUrl() || '')\") && if [ -n \"$DB_URL\" ]; then export DATABASE_URL=\"$DB_URL\"; fi && pnpm exec prisma db push --skip-generate && pnpm start:prod"]
+CMD ["sh", "-c", "DB_URL=$(node -e \"process.stdout.write(require('./dist/src/prisma/database-url').resolveDatabaseUrl() || '')\") && if [ -n \"$DB_URL\" ]; then export DATABASE_URL=\"$DB_URL\"; fi && pnpm exec prisma db push && pnpm start:prod"]
