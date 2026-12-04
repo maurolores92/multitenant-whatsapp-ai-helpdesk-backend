@@ -6,7 +6,7 @@ FROM node:26-slim AS builder
 
 RUN apt-get update && apt-get install -y --no-install-recommends openssl ca-certificates \
   && rm -rf /var/lib/apt/lists/* \
-  && corepack enable && corepack prepare pnpm@11.25.0 --activate
+  && npm install -g pnpm@11.25.0
 
 WORKDIR /app
 
@@ -28,7 +28,7 @@ FROM node:26-slim AS runner
 
 RUN apt-get update && apt-get install -y --no-install-recommends openssl ca-certificates \
   && rm -rf /var/lib/apt/lists/* \
-  && corepack enable && corepack prepare pnpm@11.25.0 --activate
+  && npm install -g pnpm@11.25.0
 
 WORKDIR /app
 
