@@ -4,3 +4,10 @@ allowBuilds:
   '@prisma/engines': true
   prisma: true
   protobufjs: true
+
+# Parches de seguridad en dependencias transitivas (pnpm audit)
+overrides:
+  # exceljs 4.4.0 (última versión) depende de uuid 8 vulnerable; uuid 11 mantiene require('uuid').v4
+  uuid: ^11.1.1
+  # @nestjs/platform-socket.io: DoS por memoria en ws < 8.23.0
+  ws: ^8.23.0
