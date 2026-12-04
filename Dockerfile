@@ -2,7 +2,7 @@
 # HelpDesk IA - Backend (NestJS + Prisma + PostgreSQL)
 # ============================================================
 
-FROM node:22-slim AS builder
+FROM node:26-slim AS builder
 
 RUN apt-get update && apt-get install -y --no-install-recommends openssl ca-certificates \
   && rm -rf /var/lib/apt/lists/* \
@@ -24,7 +24,7 @@ RUN pnpm exec prisma generate && pnpm build
 # ------------------------------------------------------------
 # Etapa de ejecución
 # ------------------------------------------------------------
-FROM node:22-slim AS runner
+FROM node:26-slim AS runner
 
 RUN apt-get update && apt-get install -y --no-install-recommends openssl ca-certificates \
   && rm -rf /var/lib/apt/lists/* \
