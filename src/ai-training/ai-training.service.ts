@@ -538,7 +538,7 @@ export class AiTrainingService {
     const aiEnabled = agent?.aiEnabled ?? tenant.aiEnabled;
     const systemInstructions = `${buildTenantAiSystemInstructions(effectiveContext, { latestMessage: effectiveMessage })}\n\n${TICKET_ESCALATION_PROTOCOL}`;
 
-    let responseText = '';
+    let responseText: string;
     let isLiveAi = false;
     let matchedEquipmentSummary: {
       id: string;
