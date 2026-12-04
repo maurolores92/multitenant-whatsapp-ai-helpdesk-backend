@@ -10,6 +10,8 @@ import {
 } from '@nestjs/common';
 import { TicketsService } from './tickets.service';
 import { UpdateTicketDto } from './dto/update-ticket.dto';
+import { NotifyServiceOrderDto } from './dto/notify-service-order.dto';
+import { ServiceOrderNoticeService } from './services/service-order-notice.service';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { PermissionsGuard } from '../auth/guards/permissions.guard';
 import { AreaGuard } from '../auth/guards/area.guard';
@@ -25,7 +27,10 @@ import { AgentArea, TicketStatus, ServiceType, TicketReason, TicketSource } from
 @RequireArea(AgentArea.TECHNICAL_SERVICE)
 @Controller('tickets')
 export class TicketsController {
-  constructor(private readonly ticketsService: TicketsService) {}
+  constructor(
+    private readonly ticketsService: TicketsService,
+    private readonly serviceOrderNotice: ServiceOrderNoticeService,
+  ) {}
 
   @RequirePermissions(PERMISSIONS.ACCESS_TECHNICAL_SERVICE)
   @Get('catalogs')
@@ -79,13 +84,9 @@ export class TicketsController {
     @CurrentTenant() tenantId: string,
     @CurrentUser('id') actorUserId: string,
     @Param('id') id: string,
-    @Body()
-    body: {
-      serviceOrderNumber: string;
-      customMessage?: string;
-    },
+    @Body() body: NotifyServiceOrderDto,
   ) {
-    return this.ticketsService.notifyServiceOrder({
+    return this.serviceOrderNotice.notify({
       tenantId,
       ticketId: id,
       serviceOrderNumber: body.serviceOrderNumber,

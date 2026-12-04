@@ -8,7 +8,7 @@ import { Prisma } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { readArgentinaClock } from '../accounting-outreach/argentina-clock';
 import { AuditService } from '../audit/audit.service';
-import { normalizeArgentinePhone } from './argentine-phone.normalizer';
+import { normalizeArgentinePhone } from '../contacts/argentine-phone.normalizer';
 import { ListAccountingClientsDto } from './dto/list-accounting-clients.dto';
 import { CreateAccountingClientDto } from './dto/create-accounting-client.dto';
 import { UpdateAccountingClientDto } from './dto/update-accounting-client.dto';

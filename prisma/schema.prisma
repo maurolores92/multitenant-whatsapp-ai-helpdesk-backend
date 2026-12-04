@@ -46,6 +46,14 @@ enum SenderType {
   SYSTEM // Mensaje de sistema (cambio de estado, alertas)
 }
 
+// Estado de entrega informado por Meta para los mensajes que enviamos (tildes de WhatsApp)
+enum MessageDeliveryStatus {
+  SENT // Aceptado por WhatsApp (un tilde)
+  DELIVERED // Entregado en el teléfono del cliente (dos tildes)
+  READ // Leído por el cliente (dos tildes azules); no llega si desactivó las confirmaciones de lectura
+  FAILED // No se pudo entregar (número sin WhatsApp, fuera de la ventana de 24 h, etc.)
+}
+
 enum ServiceType {
   REMOTE_WHATSAPP // Asistencia técnica remota por WhatsApp
   ONSITE_PHYSICAL // Asistencia técnica presencial en el local / instalaciones
@@ -150,6 +158,7 @@ model Tenant {
   problemTypes       ProblemType[]
   whatsappAgents     WhatsAppAgent[]
   accountingClients  AccountingClient[]
+  vipContacts        VipContact[]
 
   @@map("tenants")
 }
@@ -431,10 +440,15 @@ model Message {
   mediaUrl          String?
   mediaType         String?
 
+  // Solo mensajes salientes (BOT / AGENT). Null = sin confirmación de WhatsApp (modo simulado o históricos)
+  deliveryStatus MessageDeliveryStatus?
+  deliveryError  String?
+
   createdAt DateTime @default(now())
 
   @@index([tenantId, conversationId])
   @@index([senderUserId])
+  @@index([whatsappMessageId])
   @@map("messages")
 }
 
@@ -459,9 +473,10 @@ model Ticket {
   conversationId String?
   conversation   Conversation? @relation(fields: [conversationId], references: [id], onDelete: SetNull)
 
-  title        String
-  description  String  @db.Text
-  aiDiagnostic String? @db.Text // Diagnóstico preliminar que generó la IA
+  title             String
+  description       String  @db.Text
+  aiDiagnostic      String? @db.Text // Diagnóstico preliminar que generó la IA
+  reportedEquipment String? // Marca/modelo que informó un cliente no registrado (TyM) cuando no hay equipo identificado
 
   serviceType ServiceType // REMOTE_WHATSAPP o ONSITE_PHYSICAL
   priority    TicketPriority @default(MEDIUM)
@@ -612,15 +627,15 @@ model AccountingClient {
   notes    String? @db.Text
   isActive Boolean @default(true) // Inactivo: no recibe mensajes
 
-  aiMessageCount  Int       @default(0) // Total de mensajes enviados por el sistema
-  unansweredCount Int       @default(0) // Envíos sin respuesta en el ciclo actual (define la plantilla de insistencia)
-  hasReplied      Boolean   @default(false) // Respondió en el ciclo actual
-  lastAiMessageAt DateTime? // Último mensaje enviado por el sistema
-  lastReplyAt     DateTime? // Última respuesta del cliente
+  aiMessageCount    Int                    @default(0) // Total de mensajes enviados por el sistema
+  unansweredCount   Int                    @default(0) // Envíos sin respuesta en el ciclo actual (define la plantilla de insistencia)
+  hasReplied        Boolean                @default(false) // Respondió en el ciclo actual
+  lastAiMessageAt   DateTime? // Último mensaje enviado por el sistema
+  lastReplyAt       DateTime? // Última respuesta del cliente
   lastOutreachLevel Int? // Nivel del último mensaje programado del ciclo: 0 = inicial, N = insistencia N
   replyOrigin       AccountingReplyOrigin? // Origen de la respuesta del ciclo (null: no respondió)
   repliedAtLevel    Int? // Nivel del último mensaje recibido cuando respondió por primera vez en el ciclo (null: sin mensaje previo)
-  cycleMonth      String? // Mes del ciclo actual (aaaa-mm, hora argentina). Al cambiar de mes se reinicia el seguimiento
+  cycleMonth        String? // Mes del ciclo actual (aaaa-mm, hora argentina). Al cambiar de mes se reinicia el seguimiento
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -644,17 +659,37 @@ model AccountingOutreachConfig {
   agentId  String        @unique
   agent    WhatsAppAgent @relation(fields: [agentId], references: [id], onDelete: Cascade)
 
-  isEnabled              Boolean   @default(false)
-  firstSendDay           Int       @default(1) // Día del mes en que empieza la campaña (1-28)
-  sendDays               Int       @default(4) // Días seguidos de campaña: día 1 = inicial, día N = insistencia N-1
-  sendTimes              String[]  @default(["09:00", "17:00"]) // Horarios de envío de cada día, hora argentina HH:mm
-  messages               Json      @default("{}") // { initial, insistences[], final }
-  lastRunAt              DateTime? // Última ejecución con envíos o error
-  lastRunSummary         String? // Resultado de esa ejecución (ej. "12 enviados" o el error de Meta)
+  isEnabled      Boolean   @default(false)
+  firstSendDay   Int       @default(1) // Día del mes en que empieza la campaña (1-28)
+  sendDays       Int       @default(4) // Días seguidos de campaña: día 1 = inicial, día N = insistencia N-1
+  sendTimes      String[]  @default(["09:00", "17:00"]) // Horarios de envío de cada día, hora argentina HH:mm
+  messages       Json      @default("{}") // { initial, insistences[], final }
+  lastRunAt      DateTime? // Última ejecución con envíos o error
+  lastRunSummary String? // Resultado de esa ejecución (ej. "12 enviados" o el error de Meta)
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
   @@index([tenantId])
   @@map("accounting_outreach_configs")
+}
+
+// ============================================================================
+// CLIENTES VIP (Soporte Técnico): la IA nunca les responde, pasan directo a un operador
+// ============================================================================
+
+model VipContact {
+  id       String @id @default(uuid())
+  tenantId String
+  tenant   Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  name     String
+  phone    String // Normalizado E.164 (ej. +5491112345678)
+  isActive Boolean @default(true) // Inactivo: la IA vuelve a responderle normalmente
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([tenantId, phone])
+  @@map("vip_contacts")
 }

@@ -1,0 +1,191 @@
+import {
+  ServiceType,
+  Ticket,
+  TicketPriority,
+  TicketReason,
+} from '@prisma/client';
+import { PrismaService } from '../../prisma/prisma.service';
+import { AuditService } from '../../audit/audit.service';
+import { ConversationEventsPublisher } from '../../notifications/conversation-events.publisher';
+import { EscalationPayloadData } from '../ai-escalation.types';
+import { AiTicketEscalationService } from './ai-ticket-escalation.service';
+
+// El publicador real arrastra dependencias ESM de socket.io que Jest no carga; solo se usa su contrato.
+jest.mock('../../notifications/conversation-events.publisher', () => ({
+  ConversationEventsPublisher: class {},
+}));
+
+describe('AiTicketEscalationService', () => {
+  const baseData: EscalationPayloadData = {
+    ticketAction: 'CREATE',
+    reason: 'No imprime',
+    ticketReason: TicketReason.MECHANICAL_FAILURE,
+    serviceType: ServiceType.ONSITE_PHYSICAL,
+    priority: TicketPriority.HIGH,
+    diagnosticSummary: 'Atasco de papel recurrente',
+  };
+
+  const buildService = (customer: {
+    name: string;
+    externalCode: string | null;
+  }) => {
+    const prisma = {
+      customer: {
+        findFirst: jest.fn().mockResolvedValue(customer),
+        update: jest.fn(),
+      },
+      ticket: {
+        findFirst: jest.fn().mockResolvedValue(null),
+        create: jest.fn((args: { data: object }) =>
+          Promise.resolve({ id: 'ticket-0001', ...args.data }),
+        ),
+        update: jest.fn((args: { data: object }) =>
+          Promise.resolve({ id: 'ticket-0001', ...args.data }),
+        ),
+      },
+      conversation: { update: jest.fn() },
+    };
+    const audit = { log: jest.fn() };
+    const events = { notify: jest.fn(), emit: jest.fn() };
+    const service = new AiTicketEscalationService(
+      prisma as unknown as PrismaService,
+      audit as unknown as AuditService,
+      events as unknown as ConversationEventsPublisher,
+    );
+    return { prisma, events, service };
+  };
+
+  it('debe crear el ticket de un cliente no registrado con el equipo informado y completar su contacto', async () => {
+    const { prisma, service } = buildService({
+      name: 'Cliente WhatsApp (5678)',
+      externalCode: null,
+    });
+
+    await service.escalate({
+      tenantId: 'tenant-1',
+      conversationId: 'conv-1',
+      customerId: 'contact-1',
+      data: {
+        ...baseData,
+        unregisteredCustomer: {
+          companyName: 'Estudio Pérez',
+          locality: 'Rosario',
+        },
+        reportedEquipment: 'HP LaserJet M428',
+      },
+    });
+
+    expect(prisma.customer.update).toHaveBeenCalledWith({
+      where: { id: 'contact-1' },
+      data: {
+        name: 'Estudio Pérez',
+        companyName: 'Estudio Pérez',
+        locality: 'Rosario',
+      },
+    });
+    expect(prisma.ticket.create).toHaveBeenCalledWith({
+      data: expect.objectContaining({
+        customerId: 'contact-1',
+        equipmentId: undefined,
+        reportedEquipment: 'HP LaserJet M428',
+      }),
+    });
+  });
+
+  it('no debe modificar un cliente del ERP aunque la IA envíe datos de cliente no registrado', async () => {
+    const { prisma, service } = buildService({
+      name: 'Copias SA',
+      externalCode: 'C-0012',
+    });
+
+    await service.escalate({
+      tenantId: 'tenant-1',
+      conversationId: 'conv-1',
+      customerId: 'erp-1',
+      data: {
+        ...baseData,
+        unregisteredCustomer: { contactName: 'Otro nombre' },
+      },
+    });
+
+    expect(prisma.customer.update).not.toHaveBeenCalled();
+    expect(prisma.ticket.create).toHaveBeenCalled();
+  });
+
+  it('debe avisar al módulo que el ticket es de un cliente no registrado', async () => {
+    const { events, service } = buildService({
+      name: 'Cliente WhatsApp (5678)',
+      externalCode: null,
+    });
+
+    await service.escalate({
+      tenantId: 'tenant-1',
+      conversationId: 'conv-1',
+      customerId: 'contact-1',
+      data: baseData,
+    });
+
+    expect(events.notify).toHaveBeenCalledWith(
+      'conv-1',
+      expect.objectContaining({
+        type: 'ticket.escalated',
+        title: 'Ticket #0001 – Cliente No Registrado creado por IA (Visita Presencial en Local)',
+      }),
+    );
+  });
+
+  it('no debe guardar el equipo informado si el equipo fue identificado', async () => {
+    const { prisma, service } = buildService({
+      name: 'Copias SA',
+      externalCode: 'C-0012',
+    });
+
+    await service.escalate({
+      tenantId: 'tenant-1',
+      conversationId: 'conv-1',
+      customerId: 'erp-1',
+      data: { ...baseData, equipmentId: 'eq-1', reportedEquipment: 'HP M428' },
+    });
+
+    expect(prisma.ticket.create).toHaveBeenCalledWith({
+      data: expect.objectContaining({
+        equipmentId: 'eq-1',
+        reportedEquipment: null,
+      }),
+    });
+  });
+
+  it('debe agregar notas al ticket abierto de la conversación en lugar de duplicarlo', async () => {
+    const { prisma, service } = buildService({
+      name: 'Juan',
+      externalCode: null,
+    });
+    const openTicket = {
+      id: 'ticket-0001',
+      aiDiagnostic: 'Diagnóstico previo',
+      description: 'No imprime',
+      equipmentId: null,
+      reportedEquipment: null,
+    } as Ticket;
+    prisma.ticket.findFirst.mockResolvedValue(openTicket);
+
+    await service.escalate({
+      tenantId: 'tenant-1',
+      conversationId: 'conv-1',
+      customerId: 'contact-1',
+      shouldEscalate: false,
+      data: {
+        ...baseData,
+        ticketAction: 'APPEND_NOTES',
+        additionalNotes: 'Es una HP M428',
+        reportedEquipment: 'HP M428',
+      },
+    });
+
+    expect(prisma.ticket.create).not.toHaveBeenCalled();
+    expect(prisma.ticket.update).toHaveBeenCalledWith({
+      where: { id: 'ticket-0001' },
+      data: expect.objectContaining({ reportedEquipment: 'HP M428' }),
+    });
+  });
+});

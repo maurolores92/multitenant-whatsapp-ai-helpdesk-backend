@@ -3,7 +3,6 @@ import { PrismaService } from '../prisma/prisma.service';
 import { AuditService } from '../audit/audit.service';
 import { NotificationsService } from '../notifications/notifications.service';
 import {
-  AgentArea,
   TicketStatus,
   ServiceType,
   TicketPriority,
@@ -11,10 +10,7 @@ import {
   TicketReason,
 } from '@prisma/client';
 import { UpdateTicketDto } from './dto/update-ticket.dto';
-import { buildAgentAreaFilter } from '../auth/area-access.helper';
-
-/** Solo tickets de las líneas de WhatsApp de Soporte Técnico (o históricos sin línea). */
-const TECHNICAL_TICKETS_FILTER = buildAgentAreaFilter([AgentArea.TECHNICAL_SERVICE]);
+import { TECHNICAL_TICKETS_FILTER } from './technical-tickets.filter';
 
 @Injectable()
 export class TicketsService {
@@ -183,88 +179,5 @@ export class TicketsService {
     });
 
     return updated;
-  }
-
-  /**
-   * Vincula un número de Orden de Servicio y envía la notificación oficial a WhatsApp
-   */
-  async notifyServiceOrder(params: {
-    tenantId: string;
-    ticketId: string;
-    serviceOrderNumber: string;
-    customMessage?: string;
-    actorUserId: string;
-  }) {
-    const { tenantId, ticketId, serviceOrderNumber, customMessage, actorUserId } = params;
-
-    const ticket = await this.prisma.ticket.findFirst({
-      where: { id: ticketId, ...TECHNICAL_TICKETS_FILTER },
-      include: {
-        customer: true,
-        equipment: true,
-        conversation: true,
-      },
-    });
-
-    if (!ticket || ticket.tenantId !== tenantId) {
-      throw new NotFoundException('Ticket de soporte no encontrado');
-    }
-
-    const cleanOrderNumber = serviceOrderNumber.trim();
-
-    const updatedTicket = await this.prisma.ticket.update({
-      where: { id: ticketId },
-      data: {
-        serviceOrderNumber: cleanOrderNumber,
-        status: ticket.status === TicketStatus.OPEN ? TicketStatus.IN_PROGRESS : ticket.status,
-      },
-      include: {
-        customer: true,
-        equipment: true,
-        assignedTechnician: {
-          select: { id: true, name: true, email: true, role: true },
-        },
-      },
-    });
-
-    const messageToSend =
-      customMessage?.trim() ||
-      `Estimado/a ${ticket.customer.name}, le informamos que se ha generado la *Orden de Servicio N° ${cleanOrderNumber}* para la atención técnica de su caso${ticket.equipment ? ` sobre el equipo *${ticket.equipment.name}* (S/N: ${ticket.equipment.serialNumber})` : ''}. Nuestro equipo técnico se encuentra gestionando su solicitud con la máxima prioridad.`;
-
-    if (ticket.conversationId) {
-      await this.prisma.message.create({
-        data: {
-          tenantId,
-          conversationId: ticket.conversationId,
-          senderType: 'AGENT',
-          senderUserId: actorUserId,
-          content: messageToSend,
-        },
-      });
-
-      await this.prisma.conversation.update({
-        where: { id: ticket.conversationId },
-        data: { lastMessageAt: new Date() },
-      });
-    }
-
-    await this.auditService.log({
-      tenantId,
-      userId: actorUserId,
-      action: 'TICKET_SERVICE_ORDER_NOTIFIED',
-      entity: 'Ticket',
-      entityId: ticketId,
-      payload: {
-        serviceOrderNumber: cleanOrderNumber,
-        conversationId: ticket.conversationId,
-        message: messageToSend,
-      },
-    });
-
-    return {
-      success: true,
-      ticket: updatedTicket,
-      messageSent: messageToSend,
-    };
   }
 }

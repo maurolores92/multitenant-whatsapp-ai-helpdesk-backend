@@ -4,14 +4,11 @@ import { GoogleGenAI } from '@google/genai';
 import { PrismaService } from '../prisma/prisma.service';
 import { AuditService } from '../audit/audit.service';
 import { ConversationEventsPublisher } from '../notifications/conversation-events.publisher';
-import { MetaCloudApiService } from '../whatsapp/providers/meta-cloud-api.service';
 import {
   ConversationStatus,
   SenderType,
   ServiceType,
   TicketPriority,
-  TicketStatus,
-  TicketSource,
   TicketReason,
 } from '@prisma/client';
 import {
@@ -23,27 +20,18 @@ import {
   parseEscalationOutput,
   prelookupEquipmentsFromTexts,
   resolveGeminiModel,
-  TICKET_ESCALATION_PROTOCOL,
 } from './ai-prompt.helper';
+import { TICKET_ESCALATION_PROTOCOL } from './ticket-escalation.protocol';
 import { resolveTenantAgent } from '../agents/agents.helper';
 import { hasConversationMemory } from '../agents/conversation-memory.policy';
 import { usesTechnicalSupportTools } from './technical-support-tools.policy';
 import { ModuleHandoffService } from './module-handoff.service';
 import { buildModuleConversationContext, generateModuleAiReply } from './module-ai.helper';
+import { EscalationPayloadData } from './ai-escalation.types';
+import { parseReportedEquipment, parseUnregisteredCustomerData } from './unregistered-customer.policy';
+import { AiTicketEscalationService } from './services/ai-ticket-escalation.service';
+import { BotReplySenderService } from './services/bot-reply-sender.service';
 
-interface EscalationPayloadData {
-  ticketAction?: 'CREATE' | 'APPEND_NOTES';
-  existingTicketId?: string | null;
-  reason: string;
-  ticketReason: TicketReason;
-  problemTypeId?: string;
-  serviceType: ServiceType;
-  priority: TicketPriority;
-  diagnosticSummary: string;
-  additionalNotes?: string;
-  equipmentId?: string;
-  resolvedCustomerId?: string;
-}
 
 interface PreparedCustomerReply {
   tenantId: string;
@@ -74,8 +62,9 @@ export class AiSupportService implements OnModuleDestroy {
     private readonly prisma: PrismaService,
     private readonly auditService: AuditService,
     private readonly conversationEvents: ConversationEventsPublisher,
-    private readonly metaCloudApiService: MetaCloudApiService,
     private readonly moduleHandoff: ModuleHandoffService,
+    private readonly ticketEscalation: AiTicketEscalationService,
+    private readonly botReplySender: BotReplySenderService,
   ) {}
 
   onModuleDestroy() {
@@ -332,57 +321,17 @@ export class AiSupportService implements OnModuleDestroy {
     }
 
     if (escalationData && (shouldEscalate || escalationData.ticketAction === 'APPEND_NOTES' || escalationData.ticketAction === 'CREATE')) {
-      await this.escalateToHuman({
+      await this.ticketEscalation.escalate({
         tenantId,
         agentId,
         conversationId,
         customerId: escalationData.resolvedCustomerId || customer.id,
-        ticketAction: escalationData.ticketAction,
-        existingTicketId: escalationData.existingTicketId,
         shouldEscalate,
-        reason: escalationData.reason,
-        ticketReason: escalationData.ticketReason,
-        problemTypeId: escalationData.problemTypeId,
-        serviceType: escalationData.serviceType,
-        priority: escalationData.priority,
-        diagnosticSummary: escalationData.diagnosticSummary,
-        additionalNotes: escalationData.additionalNotes,
-        equipmentId: escalationData.equipmentId,
+        data: escalationData,
       });
     }
 
-    const botMessage = await this.prisma.message.create({
-      data: {
-        tenantId,
-        conversationId,
-        senderType: SenderType.BOT,
-        content: replyText,
-      },
-    });
-
-    await this.prisma.conversation.update({
-      where: { id: conversationId },
-      data: { lastMessageAt: new Date() },
-    });
-
-    await this.metaCloudApiService.sendTextMessage({
-      tenantId,
-      agentId,
-      to: customer.phone,
-      text: replyText,
-    });
-
-    await this.conversationEvents.emit(tenantId, conversationId, 'chat:new_message', {
-      conversationId,
-      customer: {
-        id: customer.id,
-        name: customer.name,
-        phone: customer.phone,
-      },
-      message: botMessage,
-    });
-
-    return botMessage;
+    return this.botReplySender.send({ tenantId, agentId, conversationId, customer, text: replyText });
   }
 
   /**
@@ -563,6 +512,8 @@ export class AiSupportService implements OnModuleDestroy {
               additionalNotes: escalationPayload.additionalNotes || undefined,
               equipmentId: resolvedEquipmentId,
               resolvedCustomerId: resolvedCustomerId || customer.id,
+              unregisteredCustomer: parseUnregisteredCustomerData(escalationPayload.unregisteredCustomer),
+              reportedEquipment: parseReportedEquipment(escalationPayload.reportedEquipment),
             },
           };
         }
@@ -592,213 +543,5 @@ export class AiSupportService implements OnModuleDestroy {
         equipmentId: customer.equipments?.[0]?.id,
       },
     };
-  }
-
-  /**
-   * Crea el ticket generado por la IA o agrega notas a un ticket abierto existente (evitando duplicados).
-   */
-  private async escalateToHuman(params: {
-    tenantId: string;
-    agentId?: string;
-    conversationId: string;
-    customerId: string;
-    ticketAction?: 'CREATE' | 'APPEND_NOTES';
-    existingTicketId?: string | null;
-    shouldEscalate?: boolean;
-    reason: string;
-    ticketReason?: TicketReason;
-    problemTypeId?: string;
-    serviceType: ServiceType;
-    priority: TicketPriority;
-    diagnosticSummary: string;
-    additionalNotes?: string;
-    equipmentId?: string;
-  }) {
-    const {
-      tenantId,
-      agentId,
-      conversationId,
-      customerId,
-      existingTicketId,
-      shouldEscalate = true,
-      reason,
-      ticketReason,
-      problemTypeId,
-      serviceType,
-      priority,
-      diagnosticSummary,
-      additionalNotes,
-      equipmentId,
-    } = params;
-
-    const closedStatuses = [TicketStatus.RESOLVED, TicketStatus.CANCELLED];
-
-    // Guard anti-duplicación en PostgreSQL: verificar si ya existe ticket abierto para este equipo o conversación
-    let openTicket = existingTicketId
-      ? await this.prisma.ticket.findFirst({
-          where: {
-            id: existingTicketId,
-            tenantId,
-            status: { notIn: closedStatuses },
-          },
-        })
-      : null;
-
-    if (!openTicket && equipmentId) {
-      openTicket = await this.prisma.ticket.findFirst({
-        where: {
-          tenantId,
-          equipmentId,
-          status: { notIn: closedStatuses },
-        },
-        orderBy: { createdAt: 'desc' },
-      });
-    }
-
-    if (!openTicket && !equipmentId) {
-      openTicket = await this.prisma.ticket.findFirst({
-        where: {
-          tenantId,
-          conversationId,
-          status: { notIn: closedStatuses },
-        },
-        orderBy: { createdAt: 'desc' },
-      });
-    }
-
-    if (openTicket) {
-      const noteContent = (additionalNotes || diagnosticSummary || reason).trim();
-      const timestampLabel = new Date().toLocaleString('es-AR');
-      const noteLine = `[Actualización WhatsApp IA - ${timestampLabel}]: ${noteContent}`;
-
-      const updatedDiagnostic = openTicket.aiDiagnostic
-        ? `${openTicket.aiDiagnostic}\n\n${noteLine}`
-        : noteLine;
-      const updatedDescription = openTicket.description
-        ? `${openTicket.description}\n\n${noteLine}`
-        : noteLine;
-
-      const updatedTicket = await this.prisma.ticket.update({
-        where: { id: openTicket.id },
-        data: {
-          aiDiagnostic: updatedDiagnostic,
-          description: updatedDescription,
-          ...(openTicket.equipmentId ? {} : equipmentId ? { equipmentId } : {}),
-        },
-      });
-
-      if (shouldEscalate) {
-        await this.prisma.conversation.update({
-          where: { id: conversationId },
-          data: {
-            status: ConversationStatus.WAITING_AGENT,
-            aiDiagnostic: updatedDiagnostic,
-          },
-        });
-      } else {
-        await this.prisma.conversation.update({
-          where: { id: conversationId },
-          data: { aiDiagnostic: updatedDiagnostic },
-        });
-      }
-
-      await this.conversationEvents.notify(conversationId, {
-        tenantId,
-        type: 'ticket.updated',
-        title: `Nota agregada al Ticket #${updatedTicket.id.slice(-4).toUpperCase()}`,
-        body: noteContent,
-        link: `/tickets`,
-      });
-
-      await this.conversationEvents.emit(tenantId, conversationId, 'chat:conversation_updated', {
-        conversationId,
-        ...(shouldEscalate ? { status: ConversationStatus.WAITING_AGENT } : {}),
-        aiDiagnostic: updatedDiagnostic,
-        ticketId: updatedTicket.id,
-      });
-
-      await this.auditService.log({
-        tenantId,
-        action: 'TICKET_NOTES_APPENDED_BY_AI',
-        entity: 'Ticket',
-        entityId: updatedTicket.id,
-        payload: {
-          conversationId,
-          equipmentId: equipmentId || updatedTicket.equipmentId || null,
-          additionalNotes: noteContent,
-        },
-      });
-
-      this.logger.log(
-        `[AI Anti-Duplicate] Conversación ${conversationId} -> Nota agregada a ticket abierto existente ${updatedTicket.id}`,
-      );
-
-      return updatedTicket;
-    }
-
-    await this.prisma.conversation.update({
-      where: { id: conversationId },
-      data: {
-        status: ConversationStatus.WAITING_AGENT,
-        aiDiagnostic: diagnosticSummary,
-      },
-    });
-
-    const ticket = await this.prisma.ticket.create({
-      data: {
-        tenantId,
-        agentId: agentId || null,
-        customerId,
-        conversationId,
-        equipmentId,
-        problemTypeId: problemTypeId || null,
-        title: `Incidencia WhatsApp: ${reason.slice(0, 80)}`,
-        description: reason,
-        aiDiagnostic: diagnosticSummary,
-        serviceType,
-        priority,
-        status: TicketStatus.OPEN,
-        source: TicketSource.AI_WHATSAPP,
-        reason: ticketReason || TicketReason.OTHER,
-      },
-    });
-
-    const modalityText =
-      serviceType === ServiceType.ONSITE_PHYSICAL
-        ? 'Visita Presencial en Local'
-        : 'Soporte Remoto por WhatsApp';
-
-    await this.conversationEvents.notify(conversationId, {
-      tenantId,
-      type: 'ticket.escalated',
-      title: `Ticket #${ticket.id.slice(-4).toUpperCase()} creado por IA (${modalityText})`,
-      body: diagnosticSummary,
-      link: `/tickets`,
-    });
-
-    await this.conversationEvents.emit(tenantId, conversationId, 'chat:conversation_updated', {
-      conversationId,
-      status: ConversationStatus.WAITING_AGENT,
-      aiDiagnostic: diagnosticSummary,
-      ticketId: ticket.id,
-    });
-
-    await this.auditService.log({
-      tenantId,
-      action: 'TICKET_ESCALATED_BY_AI',
-      entity: 'Ticket',
-      entityId: ticket.id,
-      payload: {
-        conversationId,
-        serviceType,
-        priority,
-        problemTypeId: problemTypeId || null,
-        diagnosticSummary,
-      },
-    });
-
-    this.logger.log(`[AI Handoff] Conversación ${conversationId} -> Ticket creado: ${ticket.id}`);
-
-    return ticket;
   }
 }

@@ -20,8 +20,8 @@ import {
   parseEscalationOutput,
   prelookupEquipmentsFromTexts,
   resolveGeminiModel,
-  TICKET_ESCALATION_PROTOCOL,
 } from '../ai/ai-prompt.helper';
+import { TICKET_ESCALATION_PROTOCOL } from '../ai/ticket-escalation.protocol';
 import { resolveTrainingAgent } from '../agents/training-agent.resolver';
 import { hasConversationMemory } from '../agents/conversation-memory.policy';
 import { usesTechnicalSupportTools } from '../ai/technical-support-tools.policy';

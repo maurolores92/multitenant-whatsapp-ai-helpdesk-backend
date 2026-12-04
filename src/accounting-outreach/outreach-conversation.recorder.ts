@@ -1,5 +1,6 @@
 import { SenderType } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
+import { DeliveryFields } from '../whatsapp/message-delivery.mapper';
 
 /**
  * Registra un mensaje enviado por el sistema en la conversación de la línea de Contadores,
@@ -13,11 +14,10 @@ export const recordOutreachMessage = async (
     phone: string;
     contactName: string;
     content: string;
-    whatsappMessageId?: string;
+    delivery: DeliveryFields;
   },
 ) => {
-  const { tenantId, agentId, phone, contactName, content, whatsappMessageId } =
-    params;
+  const { tenantId, agentId, phone, contactName, content, delivery } = params;
 
   const customer = await prisma.customer.upsert({
     where: { tenantId_phone: { tenantId, phone } },
@@ -50,7 +50,7 @@ export const recordOutreachMessage = async (
       conversationId,
       senderType: SenderType.BOT,
       content,
-      whatsappMessageId,
+      ...delivery,
     },
   });
   await prisma.conversation.update({

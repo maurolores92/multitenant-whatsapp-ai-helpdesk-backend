@@ -36,24 +36,6 @@ export interface TenantAiPromptContext {
   problemTypes?: Pick<ProblemType, 'id' | 'name' | 'description' | 'defaultReason' | 'defaultServiceType'>[];
 }
 
-export const TICKET_ESCALATION_PROTOCOL = `
-PROTOCOLO TÉCNICO INTERNO DE IDENTIFICACIÓN DE EQUIPO Y DERIVACIÓN (NO MOSTRAR AL CLIENTE):
-- Evalúa la consulta usando exclusivamente la DIRECTIVA BASE, las REGLAS DE OBLIGATORIO CUMPLIMIENTO, la BASE DE CONOCIMIENTOS y el CATÁLOGO DE PROBLEMAS DEL ERP configurados para la empresa.
-- IMPORTANTE SOBRE IDENTIFICACIÓN DEL CLIENTE: No asumas quién es el cliente por su número de WhatsApp. El cliente y la máquina se identifican mediante el **ID, código interno o número de serie del equipo**.
-- Si el cliente todavía no indicó el ID/código/serie del equipo afectado, pídeselo amablemente antes de crear el ticket (salvo que la consulta sea meramente general o administrativa que no requiera equipo).
-- Apenas el cliente mencione un ID, código o número de serie de máquina —o envíe una **foto de la etiqueta/equipo** donde sea visible ese código o serie— DEBES leerlo y llamar primero a la herramienta \`buscar_equipo_por_id\` (si no vino ya pre-cargado en EQUIPOS ASOCIADOS) para obtener el \`equipmentId\`, los datos del cliente (vía \`codClient\`) y si el equipo ya tiene un **TICKET ABIERTO EXISTENTE**.
-- ANÁLISIS VISUAL DE IMÁGENES: Si el cliente adjunta una imagen (foto de una hoja manchada/rayada, atasco de papel, código de error en display, pieza rota o etiqueta del equipo), analizala cuidadosamente para: (1) extraer el ID/código/modelo del equipo si aparece, (2) diagnosticar la causa probable o aplicar las guías de soluciones rápidas, y (3) incluir una descripción precisa de lo observado en \`diagnosticSummary\`.
-- REGLA ANTI-DUPLICACIÓN OBLIGATORIA:
-  1) Si el equipo ya tiene un **[TICKET ABIERTO EXISTENTE]** (estado distinto de RESOLVED/CANCELLED) y el cliente agrega aclaraciones, datos extra (ej. modalidad de alquiler, horario, detalle adicional del síntoma) o sigue consultando por el mismo caso: **NO CREES UN TICKET NUEVO**. Debes emitir \`"ticketAction":"APPEND_NOTES"\`, \`"existingTicketId":"<UUID del ticket abierto>"\`, \`"shouldEscalate":false\`, y colocar el detalle en \`"additionalNotes"\`.
-  2) Si **NO** existe ningún ticket abierto para ese equipo y YA corresponde derivar en firme según las reglas (falla crítica, insumo/cotización, cliente no registrado, negativa del cliente o falla confirmada tras agotar los intentos de prueba), clasifica el problema usando el CATÁLOGO DE PROBLEMAS DEL ERP y emite \`"ticketAction":"CREATE"\`, \`"existingTicketId":null\`, \`"shouldEscalate":true\`.
-- IMPORTANTE SOBRE CUÁNDO NO EMITIR JSON: Si todavía estás saludando, pidiendo el ID del equipo, respondiendo una duda sobre qué tapa abrir o esperando que el cliente haga una prueba técnica, **NO agregues \`ESCALATION_JSON:\` al final de tu respuesta**. Nunca emitas \`ticketAction:"CREATE"\` con \`shouldEscalate:false\`.
-- Solo cuando corresponda crear o actualizar un ticket, agrega al final de tu respuesta una única línea exacta sin bloques de código Markdown:
-  - Caso ticket nuevo:
-ESCALATION_JSON:{"ticketAction":"CREATE","existingTicketId":null,"shouldEscalate":true,"reason":"Resumen corto del motivo","ticketReason":"MECHANICAL_FAILURE"|"ELECTRICAL_ERROR"|"TONER_SUPPLIES"|"CALIBRATION_SOFTWARE"|"PREVENTIVE_MAINTENANCE"|"ADMINISTRATIVE"|"OTHER","problemTypeId":"ID exacto del catálogo de problemas ERP o null","serviceType":"REMOTE_WHATSAPP"|"ONSITE_PHYSICAL","priority":"LOW"|"MEDIUM"|"HIGH"|"CRITICAL","diagnosticSummary":"Diagnóstico técnico detallado incluyendo equipo y cliente identificado","equipmentId":"ID exacto (UUID) del equipo o null"}
-  - Caso agregar nota a ticket ya abierto:
-ESCALATION_JSON:{"ticketAction":"APPEND_NOTES","existingTicketId":"UUID exacto del ticket abierto","shouldEscalate":false,"equipmentId":"ID exacto (UUID) del equipo o null","additionalNotes":"Resumen claro de los nuevos datos o aclaraciones aportadas por el cliente"}
-`.trim();
-
 /**
  * Construye las instrucciones oficiales de la compañía configuradas por el SuperAdmin.
  * Se comparte entre WhatsApp en vivo y el Simulador para garantizar paridad 1:1.

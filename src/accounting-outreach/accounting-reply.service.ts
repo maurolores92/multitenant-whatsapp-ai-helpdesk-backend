@@ -1,5 +1,6 @@
 import { AccountingReplyOrigin } from '@prisma/client';
 import { Injectable, Logger } from '@nestjs/common';
+import { toDeliveryFields } from '../whatsapp/message-delivery.mapper';
 import { PrismaService } from '../prisma/prisma.service';
 import { MetaCloudApiService } from '../whatsapp/providers/meta-cloud-api.service';
 import { readArgentinaClock } from './argentina-clock';
@@ -80,7 +81,7 @@ export class AccountingReplyService {
       phone,
       contactName: client.name,
       content: text,
-      whatsappMessageId: sent.whatsappMessageId,
+      delivery: toDeliveryFields(sent),
     });
     this.logger.log(
       `[Contadores] ${client.name} respondió: mensaje final enviado`,

@@ -16,6 +16,8 @@ import { ChatService } from '../chat/chat.service';
 import { ensureDefaultTechnicalAgent } from '../agents/agents.helper';
 import { MetaCloudApiService } from './providers/meta-cloud-api.service';
 import { mapInboundMessage } from './inbound-message.mapper';
+import { parseStatusUpdate } from './message-delivery.mapper';
+import { MessageDeliveryStatusService } from '../chat/services/message-delivery-status.service';
 
 @Controller('whatsapp/webhook')
 export class WhatsAppWebhookController {
@@ -26,6 +28,7 @@ export class WhatsAppWebhookController {
     private readonly prisma: PrismaService,
     private readonly chatService: ChatService,
     private readonly metaCloudApiService: MetaCloudApiService,
+    private readonly deliveryStatus: MessageDeliveryStatusService,
   ) {}
 
   /**
@@ -124,7 +127,13 @@ export class WhatsAppWebhookController {
             continue;
           }
 
-          // 2. Procesar mensajes entrantes (texto e imágenes; Contadores también documentos, audios y videos)
+          // 2. Estados de entrega de nuestros mensajes (enviado / entregado / leído / fallido)
+          for (const rawStatus of value.statuses ?? []) {
+            const update = parseStatusUpdate(rawStatus);
+            if (update) await this.deliveryStatus.apply(tenant.id, update);
+          }
+
+          // 3. Procesar mensajes entrantes (texto e imágenes; Contadores también documentos, audios y videos)
           const messages = value.messages ?? [];
           const contacts = value.contacts ?? [];
 

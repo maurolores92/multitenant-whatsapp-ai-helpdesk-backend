@@ -18,6 +18,9 @@ import { canAccessArea, resolveRecordArea, resolveUserAreas } from '../auth/area
 import { ConversationQueryService } from './services/conversation-query.service';
 import { hasConversationMemory } from '../agents/conversation-memory.policy';
 import { AccountingReplyService } from '../accounting-outreach/accounting-reply.service';
+import { InboundCustomerResolver } from './services/inbound-customer.resolver';
+import { VipConversationHandoffService } from '../vip-contacts/services/vip-conversation-handoff.service';
+import { toDeliveryFields } from '../whatsapp/message-delivery.mapper';
 
 @Injectable()
 export class ChatService {
@@ -34,6 +37,8 @@ export class ChatService {
     private readonly conversationQuery: ConversationQueryService,
     @Inject(forwardRef(() => AccountingReplyService))
     private readonly accountingReply: AccountingReplyService,
+    private readonly inboundCustomer: InboundCustomerResolver,
+    private readonly vipHandoff: VipConversationHandoffService,
   ) {}
 
   /**
@@ -63,42 +68,8 @@ export class ChatService {
       return existingMessage;
     }
 
-    // 2. Normalizar teléfono entrante con prefijo '+' (E.164) y buscar/registrar contacto de WhatsApp
-    const digits = fromPhone.replace(/\D/g, '');
-    const normalizedPhone = digits ? `+${digits}` : fromPhone.trim();
-    const phoneCandidates = Array.from(new Set([normalizedPhone, digits, fromPhone.trim()].filter(Boolean)));
-
-    let customer = await this.prisma.customer.findFirst({
-      where: {
-        tenantId,
-        phone: { in: phoneCandidates },
-      },
-    });
-
-    if (!customer) {
-      customer = await this.prisma.customer.create({
-        data: {
-          tenantId,
-          phone: normalizedPhone,
-          name: customerName || `Cliente WhatsApp (${digits.slice(-4) || fromPhone.slice(-4)})`,
-        },
-      });
-      this.logger.log(`Nuevo contacto WhatsApp creado para tenant ${tenantId}: ${customer.name} (${normalizedPhone})`);
-    } else {
-      const updateData: Record<string, any> = {};
-      if (customer.phone !== normalizedPhone) {
-        updateData.phone = normalizedPhone;
-      }
-      if (customerName && customer.name.startsWith('Cliente WhatsApp')) {
-        updateData.name = customerName;
-      }
-      if (Object.keys(updateData).length > 0) {
-        customer = await this.prisma.customer.update({
-          where: { id: customer.id },
-          data: updateData,
-        });
-      }
-    }
+    // 2. Buscar o registrar el contacto de WhatsApp (teléfono normalizado a E.164)
+    const customer = await this.inboundCustomer.resolve(tenantId, fromPhone, customerName);
 
     // 3. Buscar conversación activa (no resuelta) para este cliente y agente/línea o crear una nueva
     let conversation = await this.prisma.conversation.findFirst({
@@ -172,6 +143,10 @@ export class ChatService {
       data: { lastMessageAt: new Date() },
     });
 
+    // 5b. Clientes VIP de Soporte Técnico: la IA nunca les responde, pasan directo a un operador
+    const vipHandoff = await this.vipHandoff.holdForAgentIfVip({ tenantId, area, phone: customer.phone, conversation });
+    conversation = vipHandoff.conversation;
+
     // 6. Transmitir en tiempo real solo a los operadores del módulo de esta línea
     this.eventsGateway.emitToArea(tenantId, area, 'chat:new_message', {
       conversationId: conversation.id,
@@ -188,7 +163,7 @@ export class ChatService {
         tenantId,
         type: 'chat.waiting_agent',
         area,
-        title: `Mensaje de cliente: ${customer.name}`,
+        title: `${vipHandoff.isVip ? 'Cliente VIP' : 'Mensaje de cliente'}: ${customer.name}`,
         body: text,
         link: `/chat/${conversation.id}`,
       });
@@ -273,7 +248,7 @@ export class ChatService {
         senderType: SenderType.AGENT,
         senderUserId: user.id, // ¡TRAZABILIDAD OBLIGATORIA!
         content: text,
-        whatsappMessageId: result.whatsappMessageId || undefined,
+        ...toDeliveryFields(result),
       },
       include: {
         senderUser: {

@@ -1,5 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { AccountingClient } from '@prisma/client';
+import { toDeliveryFields } from '../whatsapp/message-delivery.mapper';
 import { PrismaService } from '../prisma/prisma.service';
 import { MetaCloudApiService } from '../whatsapp/providers/meta-cloud-api.service';
 import { OutreachTemplateMessage } from './outreach-messages';
@@ -53,7 +54,7 @@ export class AccountingOutreachSenderService {
         message.body || `[Plantilla ${message.templateName}]`,
         client.name,
       ),
-      whatsappMessageId: result.whatsappMessageId,
+      delivery: toDeliveryFields({ status: 'SENT', whatsappMessageId: result.whatsappMessageId }),
     });
     return { ok: true };
   }

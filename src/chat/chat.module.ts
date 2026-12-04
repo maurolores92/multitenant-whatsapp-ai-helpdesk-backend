@@ -5,15 +5,19 @@ import { ConversationQueryService } from './services/conversation-query.service'
 import { WhatsAppModule } from '../whatsapp/whatsapp.module';
 import { AiModule } from '../ai/ai.module';
 import { AccountingOutreachModule } from '../accounting-outreach/accounting-outreach.module';
+import { VipContactsModule } from '../vip-contacts/vip-contacts.module';
+import { InboundCustomerResolver } from './services/inbound-customer.resolver';
+import { MessageDeliveryStatusService } from './services/message-delivery-status.service';
 
 @Module({
   imports: [
     forwardRef(() => WhatsAppModule),
     forwardRef(() => AiModule),
     forwardRef(() => AccountingOutreachModule),
+    VipContactsModule,
   ],
   controllers: [ChatController],
-  providers: [ChatService, ConversationQueryService],
-  exports: [ChatService],
+  providers: [ChatService, ConversationQueryService, InboundCustomerResolver, MessageDeliveryStatusService],
+  exports: [ChatService, MessageDeliveryStatusService],
 })
 export class ChatModule {}

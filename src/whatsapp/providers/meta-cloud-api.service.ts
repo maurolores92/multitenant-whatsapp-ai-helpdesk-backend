@@ -132,7 +132,7 @@ export class MetaCloudApiService implements IWhatsAppProvider {
       );
       return {
         whatsappMessageId: `sim_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`,
-        status: 'SENT',
+        status: 'SIMULATED',
       };
     }
 
@@ -174,12 +174,9 @@ export class MetaCloudApiService implements IWhatsAppProvider {
       };
     } catch (error) {
       const metaError = error.response?.data?.error?.message || error.message;
-      this.logger.warn(`[Meta Cloud API Fallback] ${metaError}. Se registra mensaje en modo local.`);
+      this.logger.warn(`[Meta Cloud API] Mensaje a ${normalizedPhone} no enviado: ${metaError}`);
 
-      return {
-        whatsappMessageId: `fallback_${Date.now()}`,
-        status: 'SENT',
-      };
+      return { status: 'FAILED', error: String(metaError) };
     }
   }
 

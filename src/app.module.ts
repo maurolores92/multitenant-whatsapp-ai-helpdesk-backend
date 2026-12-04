@@ -19,6 +19,7 @@ import { AccountingClientsModule } from './accounting-clients/accounting-clients
 import { ScheduleModule } from '@nestjs/schedule';
 import { AccountingOutreachModule } from './accounting-outreach/accounting-outreach.module';
 import { DashboardModule } from './dashboard/dashboard.module';
+import { VipContactsModule } from './vip-contacts/vip-contacts.module';
 
 @Module({
   imports: [
@@ -40,6 +41,7 @@ import { DashboardModule } from './dashboard/dashboard.module';
     AccountingClientsModule,
     AccountingOutreachModule,
     DashboardModule,
+    VipContactsModule,
   ],
   controllers: [AppController],
   providers: [AppService],

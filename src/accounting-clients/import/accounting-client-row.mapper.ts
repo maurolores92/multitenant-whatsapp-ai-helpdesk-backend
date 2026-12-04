@@ -1,5 +1,5 @@
 import { AccountingReplyOrigin } from '@prisma/client';
-import { normalizeArgentinePhone } from '../argentine-phone.normalizer';
+import { normalizeArgentinePhone } from '../../contacts/argentine-phone.normalizer';
 import { parseArgentinaDateTime } from './argentina-date-time.parser';
 
 /** Columnas del listado de Contadores (los encabezados se comparan sin acentos ni mayúsculas). */
