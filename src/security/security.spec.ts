@@ -15,8 +15,10 @@ import {
 import {
   extractClientIp,
   isPrivateOrLocalIp,
+  resolveClientIp,
   resolveCountry,
 } from './helpers/client-ip.helper';
+import { clearIpGeoCache, lookupIpGeo } from './helpers/ip-geo.helper';
 import { buildSecurityDetails } from './helpers/security-details.helper';
 import {
   hasValidMonitorKey,
@@ -70,6 +72,94 @@ describe('Módulo de seguridad para HelpCopies Monitor', () => {
       expect(ip).toBe('181.10.20.30');
     });
 
+    it('ignora cf-connecting-ip y cf-ipcountry inventados si el pedido no pasó por Cloudflare', () => {
+      // Arrange: Traefik agrega la IP real (190.50.10.5) al final de X-Forwarded-For
+      const req = {
+        headers: {
+          'cf-connecting-ip': '8.8.8.8',
+          'cf-ipcountry': 'US',
+          'x-real-ip': '9.9.9.9',
+          'x-forwarded-for': '1.2.3.4, 190.50.10.5',
+        },
+        socket: { remoteAddress: '::ffff:10.0.1.7' },
+      };
+
+      // Act
+      const resolved = resolveClientIp(req);
+      const country = resolveCountry(req, false, resolved.viaCloudflare);
+
+      // Assert
+      expect(resolved).toEqual({ ip: '190.50.10.5', viaCloudflare: false });
+      expect(country).toEqual({ countryCode: null, countryName: null });
+    });
+
+    it('confía en cf-connecting-ip cuando el salto público es un nodo de Cloudflare', () => {
+      // Arrange
+      const req = {
+        headers: {
+          'cf-connecting-ip': '200.45.10.2',
+          'x-forwarded-for': '200.45.10.2, 172.70.10.20',
+        },
+        socket: { remoteAddress: '10.0.1.7' },
+      };
+
+      // Act / Assert
+      expect(resolveClientIp(req)).toEqual({
+        ip: '200.45.10.2',
+        viaCloudflare: true,
+      });
+    });
+
+    it('si la conexión directa es pública ignora todos los headers', () => {
+      // Arrange
+      const req = {
+        headers: {
+          'cf-connecting-ip': '8.8.8.8',
+          'x-forwarded-for': '8.8.4.4',
+        },
+        socket: { remoteAddress: '181.10.20.30' },
+      };
+
+      // Act / Assert
+      expect(extractClientIp(req)).toBe('181.10.20.30');
+    });
+
+    it('geolocaliza con ipinfo, cachea el resultado y no lanza ante errores', async () => {
+      // Arrange
+      clearIpGeoCache();
+      const fetchImpl = jest.fn().mockResolvedValue({
+        ok: true,
+        status: 200,
+        json: async () => ({
+          country: 'ar',
+          region: 'Buenos Aires',
+          city: 'La Plata',
+          org: 'AS7303 Telecom Argentina',
+        }),
+      });
+      const failing = jest.fn().mockRejectedValue(new Error('sin red'));
+
+      // Act
+      const first = await lookupIpGeo('181.1.2.3', { fetchImpl, token: 't' });
+      const second = await lookupIpGeo('181.1.2.3', { fetchImpl, token: 't' });
+      const failed = await lookupIpGeo('181.9.9.9', { fetchImpl: failing });
+
+      // Assert
+      expect(first).toEqual(
+        expect.objectContaining({
+          countryCode: 'AR',
+          city: 'La Plata',
+          ispOrg: 'AS7303 Telecom Argentina',
+        }),
+      );
+      expect(second).toBe(first);
+      expect(fetchImpl).toHaveBeenCalledTimes(1);
+      expect(fetchImpl.mock.calls[0][0]).toBe(
+        'https://ipinfo.io/181.1.2.3/json?token=t',
+      );
+      expect(failed).toBeNull();
+    });
+
     it('clasifica rangos privados y públicos', () => {
       // Arrange / Act / Assert
       expect(isPrivateOrLocalIp('172.20.0.3')).toBe(true);
@@ -82,8 +172,8 @@ describe('Módulo de seguridad para HelpCopies Monitor', () => {
       const withHeader = { headers: { 'cf-ipcountry': 'ar' } };
 
       // Act
-      const country = resolveCountry(withHeader, false);
-      const missing = resolveCountry({ headers: {} }, false);
+      const country = resolveCountry(withHeader, false, true);
+      const missing = resolveCountry({ headers: {} }, false, true);
 
       // Assert
       expect(country.countryCode).toBe('AR');
@@ -541,8 +631,10 @@ describe('Módulo de seguridad para HelpCopies Monitor', () => {
         headers: {
           'cf-connecting-ip': '181.1.2.3',
           'cf-ipcountry': 'AR',
+          'x-forwarded-for': '181.1.2.3, 172.70.10.20',
           'user-agent': 'jest',
         },
+        socket: { remoteAddress: '10.0.1.7' },
       };
 
       // Act
@@ -565,6 +657,44 @@ describe('Módulo de seguridad para HelpCopies Monitor', () => {
         }),
       );
       expect(JSON.parse(data.details)).toEqual({ message: '', role: 'ADMIN' });
+    });
+
+    it('sin Cloudflare completa país, ciudad e ISP con la geolocalización por IP', async () => {
+      // Arrange
+      const prisma: any = {
+        securityAccessLog: { create: jest.fn().mockResolvedValue({}) },
+      };
+      const service = new SecurityAccessLogService(prisma);
+      service.geoLookup = jest.fn().mockResolvedValue({
+        countryCode: 'BR',
+        countryName: 'Brasil',
+        region: 'São Paulo',
+        city: 'São Paulo',
+        ispOrg: 'AS28573 Claro',
+      });
+      const request = {
+        headers: { 'cf-ipcountry': 'AR', 'x-forwarded-for': '177.10.20.30' },
+        socket: { remoteAddress: '10.0.1.7' },
+      };
+
+      // Act
+      await service.persist({
+        request,
+        source: 'BACKEND',
+        eventType: 'HTTP_4XX',
+      });
+
+      // Assert
+      const { data } = prisma.securityAccessLog.create.mock.calls[0][0];
+      expect(service.geoLookup).toHaveBeenCalledWith('177.10.20.30');
+      expect(data).toEqual(
+        expect.objectContaining({
+          ipAddress: '177.10.20.30',
+          countryCode: 'BR',
+          city: 'São Paulo',
+          ispOrg: 'AS28573 Claro',
+        }),
+      );
     });
 
     it('un error al guardar no se propaga', async () => {

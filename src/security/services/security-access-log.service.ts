@@ -6,11 +6,12 @@ import {
 } from '@nestjs/common';
 import { PrismaService } from '../../prisma/prisma.service';
 import {
-  extractClientIp,
   isPrivateOrLocalIp,
   normalizeIpAddress,
+  resolveClientIp,
   resolveCountry,
 } from '../helpers/client-ip.helper';
+import { IpGeoInfo, lookupIpGeo } from '../helpers/ip-geo.helper';
 import { buildSecurityDetails } from '../helpers/security-details.helper';
 
 export interface RecordSecurityEventParams {
@@ -38,6 +39,11 @@ const PRUNE_INTERVAL_MS = 10 * 60 * 1000;
 export class SecurityAccessLogService implements OnModuleInit, OnModuleDestroy {
   private readonly logger = new Logger(SecurityAccessLogService.name);
   private pruneTimer: NodeJS.Timeout | null = null;
+  /** Geolocalización por IP (ipinfo). En tests no sale a internet. */
+  geoLookup: (ip: string) => Promise<IpGeoInfo | null> =
+    process.env.NODE_ENV === 'test'
+      ? async () => null
+      : (ip) => lookupIpGeo(ip);
 
   constructor(private readonly prisma: PrismaService) {}
 
@@ -60,9 +66,17 @@ export class SecurityAccessLogService implements OnModuleInit, OnModuleDestroy {
   }
 
   async persist(params: RecordSecurityEventParams): Promise<void> {
-    const ip = normalizeIpAddress(extractClientIp(params.request));
+    const client = resolveClientIp(params.request);
+    const ip = normalizeIpAddress(client.ip);
     const isPrivateIp = isPrivateOrLocalIp(ip);
-    const geo = resolveCountry(params.request, isPrivateIp);
+    const geo = resolveCountry(
+      params.request,
+      isPrivateIp,
+      client.viaCloudflare,
+    );
+    const lookup = isPrivateIp
+      ? null
+      : await this.geoLookup(ip).catch(() => null);
     const userAgent = params.request?.headers?.['user-agent'];
 
     await this.prisma.securityAccessLog.create({
@@ -71,8 +85,11 @@ export class SecurityAccessLogService implements OnModuleInit, OnModuleDestroy {
         eventType: String(params.eventType || 'HTTP_ACCESS').slice(0, 50),
         ipAddress: ip,
         isPrivateIp,
-        countryCode: geo.countryCode,
-        countryName: geo.countryName,
+        countryCode: geo.countryCode ?? lookup?.countryCode ?? null,
+        countryName: geo.countryName ?? lookup?.countryName ?? null,
+        region: lookup?.region ?? null,
+        city: lookup?.city ?? null,
+        ispOrg: lookup?.ispOrg ?? null,
         userAgent: userAgent ? String(userAgent).slice(0, 1000) : null,
         method: params.method
           ? String(params.method).toUpperCase().slice(0, 16)
