@@ -693,3 +693,46 @@ model VipContact {
   @@unique([tenantId, phone])
   @@map("vip_contacts")
 }
+
+// ----------------------------------------------------
+// SEGURIDAD: TELEMETRÍA PARA HELPCOPIES MONITOR
+// ----------------------------------------------------
+
+/// Eventos de seguridad (errores 4xx/5xx, logins, permisos denegados) que
+/// consulta HelpCopies Monitor vía /api/security/* con x-monitor-key.
+model SecurityAccessLog {
+  id                Int      @id @default(autoincrement())
+  source            String   @db.VarChar(30)
+  eventType         String   @map("event_type") @db.VarChar(50)
+  ipAddress         String   @map("ip_address") @db.VarChar(64)
+  isPrivateIp       Boolean  @default(false) @map("is_private_ip")
+  countryCode       String?  @map("country_code") @db.VarChar(10)
+  countryName       String?  @map("country_name") @db.VarChar(100)
+  region            String?  @db.VarChar(100)
+  city              String?  @db.VarChar(100)
+  ispOrg            String?  @map("isp_org") @db.VarChar(255)
+  userAgent         String?  @map("user_agent") @db.Text
+  method            String?  @db.VarChar(16)
+  path              String?  @db.VarChar(500)
+  statusCode        Int?     @map("status_code")
+  usernameAttempted String?  @map("username_attempted") @db.VarChar(150)
+  details           String?  @db.Text
+  createdAt         DateTime @default(now()) @map("created_at")
+
+  @@index([createdAt])
+  @@index([ipAddress])
+  @@index([eventType])
+  @@map("security_access_logs")
+}
+
+/// IPs bloqueadas desde HelpCopies Monitor (sin vencimiento = permanente).
+model SecurityIpBlock {
+  id        String    @id @default(uuid())
+  ipAddress String    @unique @map("ip_address") @db.VarChar(64)
+  reason    String?   @db.VarChar(300)
+  blockedBy String?   @map("blocked_by") @db.VarChar(120)
+  expiresAt DateTime? @map("expires_at")
+  createdAt DateTime  @default(now()) @map("created_at")
+
+  @@map("security_ip_blocks")
+}

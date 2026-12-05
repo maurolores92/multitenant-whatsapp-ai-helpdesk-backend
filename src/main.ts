@@ -2,6 +2,9 @@ import { NestFactory } from '@nestjs/core';
 import { ValidationPipe } from '@nestjs/common';
 import type { NestExpressApplication } from '@nestjs/platform-express';
 import { AppModule } from './app.module';
+import { createSecurityHttpMiddleware } from './security/security-http.middleware';
+import { SecurityAccessLogService } from './security/services/security-access-log.service';
+import { SecurityIpBlockService } from './security/services/security-ip-block.service';
 
 async function bootstrap() {
   const app = await NestFactory.create<NestExpressApplication>(AppModule);
@@ -25,12 +28,21 @@ async function bootstrap() {
 
   app.setGlobalPrefix('api');
 
+  // Telemetría para HelpCopies Monitor: bloqueo de IPs + registro de errores 4xx/5xx
+  app.use(
+    createSecurityHttpMiddleware(
+      app.get(SecurityIpBlockService),
+      app.get(SecurityAccessLogService),
+    ),
+  );
+
   const port = process.env.PORT;
   if (!port) {
-    throw new Error('La variable de entorno PORT es obligatoria y no está configurada en .env');
+    throw new Error(
+      'La variable de entorno PORT es obligatoria y no está configurada en .env',
+    );
   }
   await app.listen(port);
   console.log(`Backend server running on port: ${port}`);
 }
 bootstrap();
-
