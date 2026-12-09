@@ -53,6 +53,7 @@ export class MetaEmbeddedSignupService {
     code: string;
     wabaId?: string;
     phoneNumberId?: string;
+    redirectUri?: string;
     redirectUriCandidates?: string[];
   }): Promise<EmbeddedSignupOnboardingResult> {
     const graphUrl = this.configService.get<string>(
@@ -80,10 +81,21 @@ export class MetaEmbeddedSignupService {
       appId,
       appSecret,
       code: params.code,
+      redirectUri: params.redirectUri,
       redirectUriCandidates: params.redirectUriCandidates,
     });
 
-    const wabaId = params.wabaId?.trim() || null;
+    let wabaId = params.wabaId?.trim() || null;
+    if (!wabaId) {
+      wabaId = await this.resolveWabaIdFromToken(
+        graphUrl,
+        apiVersion,
+        appId,
+        appSecret,
+        accessToken,
+      );
+    }
+
     let phoneNumberId = params.phoneNumberId?.trim() || null;
     let displayPhoneNumber: string | null = null;
 
@@ -130,6 +142,7 @@ export class MetaEmbeddedSignupService {
     appId: string;
     appSecret: string;
     code: string;
+    redirectUri?: string;
     redirectUriCandidates?: string[];
   }): Promise<string> {
     const {
@@ -138,17 +151,16 @@ export class MetaEmbeddedSignupService {
       appId,
       appSecret,
       code,
+      redirectUri: explicitRedirectUri,
       redirectUriCandidates = [],
     } = params;
 
-    // Primero sin redirect_uri (estándar oficial de FB.login), luego "" y las URLs de origen si Meta exige coincidencia
-    const attempts: Array<string | undefined> = [
-      undefined,
-      '',
-      ...Array.from(
-        new Set(redirectUriCandidates.map((u) => u.trim()).filter(Boolean)),
-      ),
-    ];
+    // Si vino un redirectUri explícito (flujo OAuth directo), se envía primero; sino empieza sin redirect_uri
+    const trimmedExplicit = explicitRedirectUri?.trim();
+    const candidates = redirectUriCandidates.map((u) => u.trim()).filter(Boolean);
+    const attempts: Array<string | undefined> = trimmedExplicit
+      ? Array.from(new Set([trimmedExplicit, ...candidates]))
+      : [undefined, '', ...Array.from(new Set(candidates))];
 
     let primaryMetaMessage = '';
 
@@ -209,6 +221,42 @@ export class MetaEmbeddedSignupService {
     throw new BadRequestException(
       `No se pudo completar la autorización con Meta: ${primaryMetaMessage}`,
     );
+  }
+
+  private async resolveWabaIdFromToken(
+    graphUrl: string,
+    apiVersion: string,
+    appId: string,
+    appSecret: string,
+    accessToken: string,
+  ): Promise<string | null> {
+    try {
+      const response = await firstValueFrom(
+        this.httpService.get(`${graphUrl}/${apiVersion}/debug_token`, {
+          params: {
+            input_token: accessToken,
+            access_token: `${appId}|${appSecret}`,
+          },
+        }),
+      );
+      const scopes = Array.isArray(response.data?.data?.granular_scopes)
+        ? response.data.data.granular_scopes
+        : [];
+      const waScope = scopes.find(
+        (s: any) =>
+          s?.scope === 'whatsapp_business_management' ||
+          s?.scope === 'whatsapp_business_messaging',
+      );
+      const targetId = Array.isArray(waScope?.target_ids)
+        ? waScope.target_ids[0]
+        : null;
+      return targetId ? String(targetId) : null;
+    } catch (error: any) {
+      this.logger.warn(
+        `No se pudo resolver WABA ID desde debug_token: ${error?.response?.data?.error?.message || error?.message}`,
+      );
+      return null;
+    }
   }
 
   private async fetchFirstWabaPhone(

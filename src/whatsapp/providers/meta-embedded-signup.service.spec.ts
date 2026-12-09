@@ -161,4 +161,56 @@ describe('MetaEmbeddedSignupService', () => {
     );
     expect(result.accessToken).toBe('EAA-TOKEN-RETRY');
   });
+
+  it('debe usar redirectUri explícito de OAuth directo y resolver WABA vía debug_token', async () => {
+    const { service, httpService } = buildService();
+
+    httpService.post
+      .mockReturnValueOnce(of({ data: { access_token: 'EAA-DIRECT-TOKEN' } }))
+      .mockReturnValueOnce(of({ data: { success: true } }));
+
+    httpService.get
+      .mockReturnValueOnce(
+        of({
+          data: {
+            data: {
+              granular_scopes: [
+                {
+                  scope: 'whatsapp_business_management',
+                  target_ids: ['waba-from-debug-1'],
+                },
+              ],
+            },
+          },
+        }),
+      )
+      .mockReturnValueOnce(
+        of({
+          data: {
+            data: [
+              { id: 'phone-from-waba-1', display_phone_number: '+54 9 223 777-8888' },
+            ],
+          },
+        }),
+      );
+
+    const result = await service.completeOnboarding({
+      code: 'oauth-direct-code',
+      redirectUri: 'https://helpdesk.helpcopies.com/whatsapp-oauth-callback',
+    });
+
+    expect(httpService.post).toHaveBeenNthCalledWith(
+      1,
+      'https://graph.facebook.com/v21.0/oauth/access_token',
+      'client_id=1181650214331515&client_secret=secret-123&code=oauth-direct-code&redirect_uri=https%3A%2F%2Fhelpdesk.helpcopies.com%2Fwhatsapp-oauth-callback',
+      { headers: { 'Content-Type': 'application/x-www-form-urlencoded' } },
+    );
+    expect(result).toEqual({
+      accessToken: 'EAA-DIRECT-TOKEN',
+      wabaId: 'waba-from-debug-1',
+      phoneNumberId: 'phone-from-waba-1',
+      displayPhoneNumber: '+54 9 223 777-8888',
+      webhookSubscribed: true,
+    });
+  });
 });

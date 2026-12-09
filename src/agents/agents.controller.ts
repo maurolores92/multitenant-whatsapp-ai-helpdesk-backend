@@ -151,6 +151,7 @@ export class AgentsController {
       code: dto.code,
       wabaId: dto.wabaId,
       phoneNumberId: dto.phoneNumberId,
+      redirectUri: dto.redirectUri,
       redirectUriCandidates: dto.redirectUriCandidates,
     });
 

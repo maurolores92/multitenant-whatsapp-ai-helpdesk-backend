@@ -18,6 +18,10 @@ export class EmbeddedSignupDto {
   whatsappPhone?: string;
 
   @IsOptional()
+  @IsString()
+  redirectUri?: string;
+
+  @IsOptional()
   @IsArray()
   @IsString({ each: true })
   redirectUriCandidates?: string[];
