@@ -141,37 +141,38 @@ export class MetaEmbeddedSignupService {
       redirectUriCandidates = [],
     } = params;
 
-    // Primero sin redirect_uri (estándar de FB.login), luego "" y las URLs de origen si Meta exige coincidencia exacta
+    // Primero sin redirect_uri (estándar oficial de FB.login), luego "" y las URLs de origen si Meta exige coincidencia
     const attempts: Array<string | undefined> = [
       undefined,
       '',
       ...Array.from(
-        new Set(
-          [
-            ...redirectUriCandidates.map((u) => u.trim()).filter(Boolean),
-            'https://www.facebook.com/connect/login_success.html',
-          ],
-        ),
+        new Set(redirectUriCandidates.map((u) => u.trim()).filter(Boolean)),
       ),
     ];
 
-    let lastMetaMessage = 'Error desconocido al validar el código en Meta';
+    let primaryMetaMessage = '';
 
     for (const redirectUri of attempts) {
-      try {
-        const queryParams: Record<string, string> = {
-          client_id: appId,
-          client_secret: appSecret,
-          code,
-        };
-        if (redirectUri !== undefined) {
-          queryParams.redirect_uri = redirectUri;
-        }
+      const bodyParams = new URLSearchParams({
+        client_id: appId,
+        client_secret: appSecret,
+        code,
+      });
+      if (redirectUri !== undefined) {
+        bodyParams.set('redirect_uri', redirectUri);
+      }
 
+      try {
         const response = await firstValueFrom(
-          this.httpService.get(`${graphUrl}/${apiVersion}/oauth/access_token`, {
-            params: queryParams,
-          }),
+          this.httpService.post(
+            `${graphUrl}/${apiVersion}/oauth/access_token`,
+            bodyParams.toString(),
+            {
+              headers: {
+                'Content-Type': 'application/x-www-form-urlencoded',
+              },
+            },
+          ),
         );
         const token = response.data?.access_token;
         if (!token) {
@@ -184,27 +185,29 @@ export class MetaEmbeddedSignupService {
         if (error instanceof BadRequestException) throw error;
 
         const metaError = error?.response?.data?.error;
-        lastMetaMessage = metaError?.message || error?.message || lastMetaMessage;
+        const message =
+          metaError?.message ||
+          error?.message ||
+          'Error desconocido al validar el código en Meta';
+        if (!primaryMetaMessage) primaryMetaMessage = message;
+
         const isRedirectMismatch =
-          metaError?.error_subcode === 36008 ||
-          /redirect_uri/i.test(lastMetaMessage);
+          metaError?.error_subcode === 36008 || /redirect_uri/i.test(message);
+
+        this.logger.warn(
+          `[Meta OAuth] Falló canje (${redirectUri === undefined ? 'sin redirect_uri' : `redirect_uri=${redirectUri || '""'}`}) subcode=${metaError?.error_subcode ?? 'N/A'}: ${message}`,
+        );
 
         if (!isRedirectMismatch) {
-          this.logger.error(
-            `Error canjeando code de Meta Embedded Signup: ${lastMetaMessage}`,
-          );
           throw new BadRequestException(
-            `No se pudo completar la autorización con Meta: ${lastMetaMessage}`,
+            `No se pudo completar la autorización con Meta: ${message}`,
           );
         }
       }
     }
 
-    this.logger.error(
-      `Error de redirect_uri en Meta Embedded Signup tras ${attempts.length} intentos: ${lastMetaMessage}`,
-    );
     throw new BadRequestException(
-      `No se pudo completar la autorización con Meta: ${lastMetaMessage}`,
+      `No se pudo completar la autorización con Meta: ${primaryMetaMessage}`,
     );
   }
 

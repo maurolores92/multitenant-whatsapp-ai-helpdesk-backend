@@ -46,17 +46,23 @@ describe('MetaEmbeddedSignupService', () => {
     const { service } = buildService({ META_APP_SECRET: '' });
 
     await expect(
-      service.completeOnboarding({ code: 'auth-code-1', wabaId: 'waba-1', phoneNumberId: 'phone-1' }),
+      service.completeOnboarding({
+        code: 'auth-code-1',
+        wabaId: 'waba-1',
+        phoneNumberId: 'phone-1',
+      }),
     ).rejects.toThrow(BadRequestException);
   });
 
-  it('debe canjear el code, obtener número visible y suscribir webhooks de la WABA', async () => {
+  it('debe canjear el code vía POST sin redirect_uri, obtener número visible y suscribir webhooks', async () => {
     const { service, httpService } = buildService();
 
-    httpService.get
+    httpService.post
       .mockReturnValueOnce(of({ data: { access_token: 'EAA-TOKEN-123' } }))
-      .mockReturnValueOnce(of({ data: { display_phone_number: '+54 9 223 555-0199' } }));
-    httpService.post.mockReturnValueOnce(of({ data: { success: true } }));
+      .mockReturnValueOnce(of({ data: { success: true } }));
+    httpService.get.mockReturnValueOnce(
+      of({ data: { display_phone_number: '+54 9 223 555-0199' } }),
+    );
 
     const result = await service.completeOnboarding({
       code: 'oauth-code-xyz',
@@ -64,18 +70,14 @@ describe('MetaEmbeddedSignupService', () => {
       phoneNumberId: 'phone-888',
     });
 
-    expect(httpService.get).toHaveBeenNthCalledWith(
+    expect(httpService.post).toHaveBeenNthCalledWith(
       1,
       'https://graph.facebook.com/v21.0/oauth/access_token',
-      {
-        params: {
-          client_id: '1181650214331515',
-          client_secret: 'secret-123',
-          code: 'oauth-code-xyz',
-        },
-      },
+      'client_id=1181650214331515&client_secret=secret-123&code=oauth-code-xyz',
+      { headers: { 'Content-Type': 'application/x-www-form-urlencoded' } },
     );
-    expect(httpService.post).toHaveBeenCalledWith(
+    expect(httpService.post).toHaveBeenNthCalledWith(
+      2,
       'https://graph.facebook.com/v21.0/waba-999/subscribed_apps',
       {},
       { headers: { Authorization: 'Bearer EAA-TOKEN-123' } },
@@ -92,12 +94,18 @@ describe('MetaEmbeddedSignupService', () => {
   it('debe resolver el phoneNumberId desde la WABA si el evento no lo incluyó', async () => {
     const { service, httpService } = buildService();
 
-    httpService.get
+    httpService.post
       .mockReturnValueOnce(of({ data: { access_token: 'EAA-TOKEN-123' } }))
-      .mockReturnValueOnce(
-        of({ data: { data: [{ id: 'phone-auto-1', display_phone_number: '+54 9 223 444-0000' }] } }),
-      );
-    httpService.post.mockReturnValueOnce(of({ data: { success: true } }));
+      .mockReturnValueOnce(of({ data: { success: true } }));
+    httpService.get.mockReturnValueOnce(
+      of({
+        data: {
+          data: [
+            { id: 'phone-auto-1', display_phone_number: '+54 9 223 444-0000' },
+          ],
+        },
+      }),
+    );
 
     const result = await service.completeOnboarding({
       code: 'oauth-code-xyz',
@@ -123,12 +131,14 @@ describe('MetaEmbeddedSignupService', () => {
       },
     };
 
-    httpService.get
+    httpService.post
       .mockReturnValueOnce(throwError(() => redirectMismatchError))
       .mockReturnValueOnce(throwError(() => redirectMismatchError))
       .mockReturnValueOnce(of({ data: { access_token: 'EAA-TOKEN-RETRY' } }))
-      .mockReturnValueOnce(of({ data: { display_phone_number: '+54 9 223 555-0199' } }));
-    httpService.post.mockReturnValueOnce(of({ data: { success: true } }));
+      .mockReturnValueOnce(of({ data: { success: true } }));
+    httpService.get.mockReturnValueOnce(
+      of({ data: { display_phone_number: '+54 9 223 555-0199' } }),
+    );
 
     const result = await service.completeOnboarding({
       code: 'oauth-code-xyz',
@@ -137,29 +147,17 @@ describe('MetaEmbeddedSignupService', () => {
       redirectUriCandidates: ['https://helpdesk.helpcopies.com/companies'],
     });
 
-    expect(httpService.get).toHaveBeenNthCalledWith(
+    expect(httpService.post).toHaveBeenNthCalledWith(
       2,
       'https://graph.facebook.com/v21.0/oauth/access_token',
-      {
-        params: {
-          client_id: '1181650214331515',
-          client_secret: 'secret-123',
-          code: 'oauth-code-xyz',
-          redirect_uri: '',
-        },
-      },
+      'client_id=1181650214331515&client_secret=secret-123&code=oauth-code-xyz&redirect_uri=',
+      { headers: { 'Content-Type': 'application/x-www-form-urlencoded' } },
     );
-    expect(httpService.get).toHaveBeenNthCalledWith(
+    expect(httpService.post).toHaveBeenNthCalledWith(
       3,
       'https://graph.facebook.com/v21.0/oauth/access_token',
-      {
-        params: {
-          client_id: '1181650214331515',
-          client_secret: 'secret-123',
-          code: 'oauth-code-xyz',
-          redirect_uri: 'https://helpdesk.helpcopies.com/companies',
-        },
-      },
+      'client_id=1181650214331515&client_secret=secret-123&code=oauth-code-xyz&redirect_uri=https%3A%2F%2Fhelpdesk.helpcopies.com%2Fcompanies',
+      { headers: { 'Content-Type': 'application/x-www-form-urlencoded' } },
     );
     expect(result.accessToken).toBe('EAA-TOKEN-RETRY');
   });
