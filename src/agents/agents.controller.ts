@@ -151,6 +151,7 @@ export class AgentsController {
       code: dto.code,
       wabaId: dto.wabaId,
       phoneNumberId: dto.phoneNumberId,
+      redirectUriCandidates: dto.redirectUriCandidates,
     });
 
     const updated = await this.agentsService.updateWhatsAppConfig(

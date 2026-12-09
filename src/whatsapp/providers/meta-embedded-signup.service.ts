@@ -53,6 +53,7 @@ export class MetaEmbeddedSignupService {
     code: string;
     wabaId?: string;
     phoneNumberId?: string;
+    redirectUriCandidates?: string[];
   }): Promise<EmbeddedSignupOnboardingResult> {
     const graphUrl = this.configService.get<string>(
       'META_GRAPH_URL',
@@ -79,6 +80,7 @@ export class MetaEmbeddedSignupService {
       appId,
       appSecret,
       code: params.code,
+      redirectUriCandidates: params.redirectUriCandidates,
     });
 
     const wabaId = params.wabaId?.trim() || null;
@@ -128,35 +130,82 @@ export class MetaEmbeddedSignupService {
     appId: string;
     appSecret: string;
     code: string;
+    redirectUriCandidates?: string[];
   }): Promise<string> {
-    const { graphUrl, apiVersion, appId, appSecret, code } = params;
-    try {
-      const response = await firstValueFrom(
-        this.httpService.get(`${graphUrl}/${apiVersion}/oauth/access_token`, {
-          params: {
-            client_id: appId,
-            client_secret: appSecret,
-            code,
-          },
-        }),
-      );
-      const token = response.data?.access_token;
-      if (!token) {
-        throw new BadRequestException(
-          'Meta no devolvió access_token al canjear el código de autorización.',
+    const {
+      graphUrl,
+      apiVersion,
+      appId,
+      appSecret,
+      code,
+      redirectUriCandidates = [],
+    } = params;
+
+    // Primero sin redirect_uri (estándar de FB.login), luego "" y las URLs de origen si Meta exige coincidencia exacta
+    const attempts: Array<string | undefined> = [
+      undefined,
+      '',
+      ...Array.from(
+        new Set(
+          [
+            ...redirectUriCandidates.map((u) => u.trim()).filter(Boolean),
+            'https://www.facebook.com/connect/login_success.html',
+          ],
+        ),
+      ),
+    ];
+
+    let lastMetaMessage = 'Error desconocido al validar el código en Meta';
+
+    for (const redirectUri of attempts) {
+      try {
+        const queryParams: Record<string, string> = {
+          client_id: appId,
+          client_secret: appSecret,
+          code,
+        };
+        if (redirectUri !== undefined) {
+          queryParams.redirect_uri = redirectUri;
+        }
+
+        const response = await firstValueFrom(
+          this.httpService.get(`${graphUrl}/${apiVersion}/oauth/access_token`, {
+            params: queryParams,
+          }),
         );
+        const token = response.data?.access_token;
+        if (!token) {
+          throw new BadRequestException(
+            'Meta no devolvió access_token al canjear el código de autorización.',
+          );
+        }
+        return token;
+      } catch (error: any) {
+        if (error instanceof BadRequestException) throw error;
+
+        const metaError = error?.response?.data?.error;
+        lastMetaMessage = metaError?.message || error?.message || lastMetaMessage;
+        const isRedirectMismatch =
+          metaError?.error_subcode === 36008 ||
+          /redirect_uri/i.test(lastMetaMessage);
+
+        if (!isRedirectMismatch) {
+          this.logger.error(
+            `Error canjeando code de Meta Embedded Signup: ${lastMetaMessage}`,
+          );
+          throw new BadRequestException(
+            `No se pudo completar la autorización con Meta: ${lastMetaMessage}`,
+          );
+        }
       }
-      return token;
-    } catch (error: any) {
-      const metaMessage =
-        error?.response?.data?.error?.message || error?.message;
-      this.logger.error(
-        `Error canjeando code de Meta Embedded Signup: ${metaMessage}`,
-      );
-      throw new BadRequestException(
-        `No se pudo completar la autorización con Meta: ${metaMessage}`,
-      );
     }
+
+    this.logger.error(
+      `Error de redirect_uri en Meta Embedded Signup tras ${attempts.length} intentos: ${lastMetaMessage}`,
+    );
+    throw new BadRequestException(
+      `No se pudo completar la autorización con Meta: ${lastMetaMessage}`,
+    );
   }
 
   private async fetchFirstWabaPhone(

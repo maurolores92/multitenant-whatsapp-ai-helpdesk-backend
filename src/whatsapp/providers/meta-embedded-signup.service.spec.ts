@@ -1,7 +1,7 @@
 import { BadRequestException } from '@nestjs/common';
 import { HttpService } from '@nestjs/axios';
 import { ConfigService } from '@nestjs/config';
-import { of } from 'rxjs';
+import { of, throwError } from 'rxjs';
 import { MetaEmbeddedSignupService } from './meta-embedded-signup.service';
 
 describe('MetaEmbeddedSignupService', () => {
@@ -106,5 +106,61 @@ describe('MetaEmbeddedSignupService', () => {
 
     expect(result.phoneNumberId).toBe('phone-auto-1');
     expect(result.displayPhoneNumber).toBe('+54 9 223 444-0000');
+  });
+
+  it('debe reintentar con redirect_uri="" o candidatos del navegador si Meta devuelve error 36008', async () => {
+    const { service, httpService } = buildService();
+    const redirectMismatchError = {
+      response: {
+        data: {
+          error: {
+            code: 100,
+            error_subcode: 36008,
+            message:
+              'Error validating verification code. Please make sure your redirect_uri is identical to the one you used in the OAuth dialog request',
+          },
+        },
+      },
+    };
+
+    httpService.get
+      .mockReturnValueOnce(throwError(() => redirectMismatchError))
+      .mockReturnValueOnce(throwError(() => redirectMismatchError))
+      .mockReturnValueOnce(of({ data: { access_token: 'EAA-TOKEN-RETRY' } }))
+      .mockReturnValueOnce(of({ data: { display_phone_number: '+54 9 223 555-0199' } }));
+    httpService.post.mockReturnValueOnce(of({ data: { success: true } }));
+
+    const result = await service.completeOnboarding({
+      code: 'oauth-code-xyz',
+      wabaId: 'waba-999',
+      phoneNumberId: 'phone-888',
+      redirectUriCandidates: ['https://helpdesk.helpcopies.com/companies'],
+    });
+
+    expect(httpService.get).toHaveBeenNthCalledWith(
+      2,
+      'https://graph.facebook.com/v21.0/oauth/access_token',
+      {
+        params: {
+          client_id: '1181650214331515',
+          client_secret: 'secret-123',
+          code: 'oauth-code-xyz',
+          redirect_uri: '',
+        },
+      },
+    );
+    expect(httpService.get).toHaveBeenNthCalledWith(
+      3,
+      'https://graph.facebook.com/v21.0/oauth/access_token',
+      {
+        params: {
+          client_id: '1181650214331515',
+          client_secret: 'secret-123',
+          code: 'oauth-code-xyz',
+          redirect_uri: 'https://helpdesk.helpcopies.com/companies',
+        },
+      },
+    );
+    expect(result.accessToken).toBe('EAA-TOKEN-RETRY');
   });
 });

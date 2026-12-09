@@ -1,4 +1,4 @@
-import { IsNotEmpty, IsOptional, IsString } from 'class-validator';
+import { IsArray, IsNotEmpty, IsOptional, IsString } from 'class-validator';
 
 export class EmbeddedSignupDto {
   @IsString()
@@ -16,4 +16,9 @@ export class EmbeddedSignupDto {
   @IsOptional()
   @IsString()
   whatsappPhone?: string;
+
+  @IsOptional()
+  @IsArray()
+  @IsString({ each: true })
+  redirectUriCandidates?: string[];
 }
