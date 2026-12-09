@@ -213,4 +213,48 @@ describe('MetaEmbeddedSignupService', () => {
       webhookSubscribed: true,
     });
   });
+
+  it('debe resolver WABA vía /me/businesses si debug_token no trajo target_ids', async () => {
+    const { service, httpService } = buildService();
+
+    httpService.post
+      .mockReturnValueOnce(of({ data: { access_token: 'EAA-BIZ-TOKEN' } }))
+      .mockReturnValueOnce(of({ data: { success: true } }));
+
+    httpService.get
+      .mockReturnValueOnce(
+        of({
+          data: {
+            data: {
+              scopes: ['whatsapp_business_management'],
+              granular_scopes: [{ scope: 'whatsapp_business_management' }],
+            },
+          },
+        }),
+      )
+      .mockReturnValueOnce(of({ data: { data: [{ id: 'biz-1' }] } }))
+      .mockReturnValueOnce(of({ data: { data: [{ id: 'waba-from-biz-1' }] } }))
+      .mockReturnValueOnce(
+        of({
+          data: {
+            data: [
+              { id: 'phone-from-biz-1', display_phone_number: '+54 9 223 111-2222' },
+            ],
+          },
+        }),
+      );
+
+    const result = await service.completeOnboarding({
+      code: 'oauth-biz-code',
+      redirectUri: 'https://helpdesk.helpcopies.com/whatsapp-oauth-callback',
+    });
+
+    expect(result).toEqual({
+      accessToken: 'EAA-BIZ-TOKEN',
+      wabaId: 'waba-from-biz-1',
+      phoneNumberId: 'phone-from-biz-1',
+      displayPhoneNumber: '+54 9 223 111-2222',
+      webhookSubscribed: true,
+    });
+  });
 });

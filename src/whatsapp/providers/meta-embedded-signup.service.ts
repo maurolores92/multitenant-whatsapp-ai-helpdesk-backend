@@ -87,13 +87,31 @@ export class MetaEmbeddedSignupService {
 
     let wabaId = params.wabaId?.trim() || null;
     if (!wabaId) {
-      wabaId = await this.resolveWabaIdFromToken(
+      const debugInfo = await this.inspectTokenWaba(
         graphUrl,
         apiVersion,
         appId,
         appSecret,
         accessToken,
       );
+      wabaId = debugInfo.wabaId;
+
+      if (!wabaId) {
+        wabaId = await this.resolveWabaFromBusinesses(
+          graphUrl,
+          apiVersion,
+          accessToken,
+        );
+      }
+
+      if (!wabaId) {
+        const scopesLabel = debugInfo.scopes.length
+          ? debugInfo.scopes.join(', ')
+          : 'ninguno';
+        throw new BadRequestException(
+          `Meta autorizó el acceso, pero no devolvió ninguna cuenta de WhatsApp (WABA). Permisos otorgados: [${scopesLabel}]. Verificá que el config_id tenga Variación = "Registro insertado de WhatsApp" y hayas seleccionado una cuenta de WhatsApp en la ventana.`,
+        );
+      }
     }
 
     let phoneNumberId = params.phoneNumberId?.trim() || null;
@@ -119,7 +137,7 @@ export class MetaEmbeddedSignupService {
 
     if (!phoneNumberId) {
       throw new BadRequestException(
-        'Meta no devolvió un Phone Number ID para esta vinculación. Verificá haber seleccionado el número en la ventana de WhatsApp.',
+        `Se detectó la cuenta WABA ${wabaId}, pero Meta devolvió 0 números de teléfono en ella. Verificá haber completado el escaneo QR o selección del número dentro de la ventana de WhatsApp.`,
       );
     }
 
@@ -223,13 +241,13 @@ export class MetaEmbeddedSignupService {
     );
   }
 
-  private async resolveWabaIdFromToken(
+  private async inspectTokenWaba(
     graphUrl: string,
     apiVersion: string,
     appId: string,
     appSecret: string,
     accessToken: string,
-  ): Promise<string | null> {
+  ): Promise<{ wabaId: string | null; scopes: string[] }> {
     try {
       const response = await firstValueFrom(
         this.httpService.get(`${graphUrl}/${apiVersion}/debug_token`, {
@@ -239,10 +257,15 @@ export class MetaEmbeddedSignupService {
           },
         }),
       );
-      const scopes = Array.isArray(response.data?.data?.granular_scopes)
-        ? response.data.data.granular_scopes
+      const tokenData = response.data?.data ?? {};
+      const granularScopes = Array.isArray(tokenData.granular_scopes)
+        ? tokenData.granular_scopes
         : [];
-      const waScope = scopes.find(
+      const allScopes: string[] = Array.isArray(tokenData.scopes)
+        ? tokenData.scopes.map(String)
+        : granularScopes.map((s: any) => String(s?.scope)).filter(Boolean);
+
+      const waScope = granularScopes.find(
         (s: any) =>
           s?.scope === 'whatsapp_business_management' ||
           s?.scope === 'whatsapp_business_messaging',
@@ -250,10 +273,67 @@ export class MetaEmbeddedSignupService {
       const targetId = Array.isArray(waScope?.target_ids)
         ? waScope.target_ids[0]
         : null;
-      return targetId ? String(targetId) : null;
+
+      this.logger.log(
+        `[Meta Onboarding] debug_token scopes=[${allScopes.join(',')}] wabaId=${targetId ?? 'null'}`,
+      );
+      return {
+        wabaId: targetId ? String(targetId) : null,
+        scopes: allScopes,
+      };
     } catch (error: any) {
       this.logger.warn(
         `No se pudo resolver WABA ID desde debug_token: ${error?.response?.data?.error?.message || error?.message}`,
+      );
+      return { wabaId: null, scopes: [] };
+    }
+  }
+
+  private async resolveWabaFromBusinesses(
+    graphUrl: string,
+    apiVersion: string,
+    accessToken: string,
+  ): Promise<string | null> {
+    try {
+      const bizRes = await firstValueFrom(
+        this.httpService.get(`${graphUrl}/${apiVersion}/me/businesses`, {
+          headers: { Authorization: `Bearer ${accessToken}` },
+        }),
+      );
+      const businesses = Array.isArray(bizRes.data?.data)
+        ? bizRes.data.data
+        : [];
+
+      for (const biz of businesses) {
+        if (!biz?.id) continue;
+        for (const edge of [
+          'owned_whatsapp_business_accounts',
+          'client_whatsapp_business_accounts',
+        ]) {
+          try {
+            const wabaRes = await firstValueFrom(
+              this.httpService.get(`${graphUrl}/${apiVersion}/${biz.id}/${edge}`, {
+                headers: { Authorization: `Bearer ${accessToken}` },
+              }),
+            );
+            const firstWaba = Array.isArray(wabaRes.data?.data)
+              ? wabaRes.data.data[0]
+              : null;
+            if (firstWaba?.id) {
+              this.logger.log(
+                `[Meta Onboarding] WABA resuelta vía /${biz.id}/${edge}: ${firstWaba.id}`,
+              );
+              return String(firstWaba.id);
+            }
+          } catch {
+            // Probar el siguiente edge/empresa
+          }
+        }
+      }
+      return null;
+    } catch (error: any) {
+      this.logger.warn(
+        `No se pudieron consultar negocios en /me/businesses: ${error?.response?.data?.error?.message || error?.message}`,
       );
       return null;
     }
