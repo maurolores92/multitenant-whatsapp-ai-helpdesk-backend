@@ -1,5 +1,5 @@
 import { AgentArea } from '@prisma/client';
-import { mapInboundMessage } from './inbound-message.mapper';
+import { mapEchoMessage, mapInboundMessage } from './inbound-message.mapper';
 
 describe('mapInboundMessage', () => {
   it('debe mantener igual el texto y las fotos en Soporte Técnico', () => {
@@ -57,5 +57,41 @@ describe('mapInboundMessage', () => {
     const result = mapInboundMessage(reaction, AgentArea.ACCOUNTING);
 
     expect(result).toBeNull();
+  });
+
+  describe('mapEchoMessage (Coexistencia)', () => {
+    it('debe mapear texto, imagen, audio y documento enviados desde WhatsApp Business', () => {
+      expect(
+        mapEchoMessage({ type: 'text', text: { body: 'Ya voy para allá' } }),
+      ).toEqual({ text: 'Ya voy para allá' });
+
+      expect(
+        mapEchoMessage({ type: 'image', image: { id: 'img-echo' } }),
+      ).toEqual({
+        text: '[Imagen enviada desde WhatsApp Business]',
+        media: { id: 'img-echo', fallbackMimeType: 'image/jpeg' },
+      });
+
+      expect(
+        mapEchoMessage({
+          type: 'document',
+          document: { id: 'doc-echo', filename: 'presupuesto.pdf' },
+        }),
+      ).toEqual({
+        text: '[Documento: presupuesto.pdf]',
+        media: { id: 'doc-echo', fallbackMimeType: 'application/pdf' },
+      });
+
+      expect(
+        mapEchoMessage({ type: 'audio', audio: { id: 'aud-echo' } }),
+      ).toEqual({
+        text: '[Audio enviado desde WhatsApp Business]',
+        media: { id: 'aud-echo', fallbackMimeType: 'audio/ogg' },
+      });
+    });
+
+    it('debe ignorar ecos unsupported (ej. ediciones de mensaje en la app móvil)', () => {
+      expect(mapEchoMessage({ type: 'unsupported' })).toBeNull();
+    });
   });
 });

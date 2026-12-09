@@ -12,7 +12,12 @@ import { MetaCloudApiService } from '../whatsapp/providers/meta-cloud-api.servic
 import { EventsGateway } from '../notifications/events.gateway';
 import { NotificationsService } from '../notifications/notifications.service';
 import { AiSupportService } from '../ai/ai-support.service';
-import { AgentArea, ConversationStatus, SenderType } from '@prisma/client';
+import {
+  AgentArea,
+  ConversationStatus,
+  MessageDeliveryStatus,
+  SenderType,
+} from '@prisma/client';
 import { resolveTenantAgent } from '../agents/agents.helper';
 import { canAccessArea, resolveRecordArea, resolveUserAreas } from '../auth/area-access.helper';
 import { ConversationQueryService } from './services/conversation-query.service';
@@ -60,9 +65,7 @@ export class ChatService {
     const area = resolveRecordArea(resolvedAgent?.area);
 
     // 1. Deduplicación: Meta reintenta webhooks si no recibe 200 rápido
-    const existingMessage = await this.prisma.message.findFirst({
-      where: { whatsappMessageId },
-    });
+    const existingMessage = await this.findMessageByWhatsappId(whatsappMessageId);
     if (existingMessage) {
       this.logger.warn(`Mensaje duplicado descartado: ${whatsappMessageId}`);
       return existingMessage;
@@ -72,17 +75,11 @@ export class ChatService {
     const customer = await this.inboundCustomer.resolve(tenantId, fromPhone, customerName);
 
     // 3. Buscar conversación activa (no resuelta) para este cliente y agente/línea o crear una nueva
-    let conversation = await this.prisma.conversation.findFirst({
-      where: {
-        tenantId,
-        customerId: customer.id,
-        ...(targetAgentId ? { agentId: targetAgentId } : {}),
-        status: {
-          not: ConversationStatus.RESOLVED,
-        },
-      },
-      orderBy: { updatedAt: 'desc' },
-    });
+    let conversation = await this.findActiveConversation(
+      tenantId,
+      customer.id,
+      targetAgentId,
+    );
 
     // Opción A (módulos con memoria de conversación): si la conversación estaba siendo atendida por la IA
     // (BOT_HANDLING) y superó la ventana configurada (24 h), cerrarla y reiniciar una nueva.
@@ -471,6 +468,123 @@ export class ChatService {
     return updated;
   }
 
+  /**
+   * Sincroniza un mensaje saliente enviado manualmente desde la app móvil WhatsApp Business
+   * en modo Coexistencia (`smb_message_echoes`): lo guarda en la conversación, cancela cualquier
+   * respuesta IA pendiente y pasa el chat a `AGENT_HANDLING` para evitar doble respuesta.
+   */
+  async handleOutgoingEchoMessage(params: {
+    tenantId: string;
+    agentId?: string;
+    toPhone: string;
+    customerName?: string;
+    text: string;
+    whatsappMessageId?: string;
+    mediaUrl?: string;
+    mediaType?: string;
+  }) {
+    const {
+      tenantId,
+      agentId,
+      toPhone,
+      customerName,
+      text,
+      whatsappMessageId,
+      mediaUrl,
+      mediaType,
+    } = params;
+
+    const existingMessage = await this.findMessageByWhatsappId(whatsappMessageId);
+    if (existingMessage) {
+      this.logger.warn(`Eco saliente duplicado descartado: ${whatsappMessageId}`);
+      return existingMessage;
+    }
+
+    const resolvedAgent = await resolveTenantAgent(this.prisma, tenantId, { agentId });
+    const targetAgentId = resolvedAgent?.id;
+    const area = resolveRecordArea(resolvedAgent?.area);
+
+    const customer = await this.inboundCustomer.resolve(tenantId, toPhone, customerName);
+
+    let conversation = await this.findActiveConversation(
+      tenantId,
+      customer.id,
+      targetAgentId,
+    );
+
+    if (!conversation) {
+      conversation = await this.prisma.conversation.create({
+        data: {
+          tenantId,
+          agentId: targetAgentId ?? null,
+          customerId: customer.id,
+          status: ConversationStatus.AGENT_HANDLING,
+        },
+      });
+    }
+
+    // Si había una respuesta IA en cola (ventana de 60s), cancelarla porque ya respondió un humano
+    this.aiSupportService.cancelPendingReply(conversation.id);
+
+    const message = await this.prisma.message.create({
+      data: {
+        tenantId,
+        conversationId: conversation.id,
+        senderType: SenderType.AGENT,
+        senderUserId: null,
+        content: text,
+        whatsappMessageId: whatsappMessageId || null,
+        mediaUrl: mediaUrl || null,
+        mediaType: mediaType || null,
+        deliveryStatus: MessageDeliveryStatus.SENT,
+      },
+    });
+
+    const previousStatus = conversation.status;
+    await this.prisma.conversation.update({
+      where: { id: conversation.id },
+      data: {
+        status: ConversationStatus.AGENT_HANDLING,
+        lastMessageAt: new Date(),
+      },
+    });
+
+    await this.auditService.log({
+      tenantId,
+      action: 'CHAT_ECHO_MESSAGE_SYNCED',
+      entity: 'Message',
+      entityId: message.id,
+      payload: {
+        conversationId: conversation.id,
+        customerPhone: customer.phone,
+        whatsappMessageId: whatsappMessageId || null,
+      },
+    });
+
+    this.eventsGateway.emitToArea(tenantId, area, 'chat:new_message', {
+      conversationId: conversation.id,
+      customer: {
+        id: customer.id,
+        name: customer.name,
+        phone: customer.phone,
+      },
+      message,
+    });
+
+    if (previousStatus !== ConversationStatus.AGENT_HANDLING) {
+      this.eventsGateway.emitToArea(tenantId, area, 'chat:conversation_updated', {
+        conversationId: conversation.id,
+        status: ConversationStatus.AGENT_HANDLING,
+      });
+    }
+
+    this.logger.log(
+      `Eco WhatsApp Business sincronizado en conversación ${conversation.id} hacia ${customer.phone}`,
+    );
+
+    return { customer, conversation, message };
+  }
+
   /** El usuario asignado debe pertenecer a la empresa, estar activo y tener acceso al módulo. */
   private async assertTargetUserCanHandle(tenantId: string, targetUserId: string, area: AgentArea) {
     const targetUser = await this.prisma.user.findFirst({
@@ -481,5 +595,26 @@ export class ChatService {
     if (!targetUser || !canAccessArea(resolveUserAreas(targetUser), area)) {
       throw new BadRequestException('El usuario seleccionado no tiene acceso al módulo de esta conversación');
     }
+  }
+
+  private async findMessageByWhatsappId(whatsappMessageId?: string) {
+    if (!whatsappMessageId) return null;
+    return this.prisma.message.findFirst({ where: { whatsappMessageId } });
+  }
+
+  private async findActiveConversation(
+    tenantId: string,
+    customerId: string,
+    agentId?: string,
+  ) {
+    return this.prisma.conversation.findFirst({
+      where: {
+        tenantId,
+        customerId,
+        ...(agentId ? { agentId } : {}),
+        status: { not: ConversationStatus.RESOLVED },
+      },
+      orderBy: { updatedAt: 'desc' },
+    });
   }
 }

@@ -15,7 +15,11 @@ import { PrismaService } from '../prisma/prisma.service';
 import { ChatService } from '../chat/chat.service';
 import { ensureDefaultTechnicalAgent } from '../agents/agents.helper';
 import { MetaCloudApiService } from './providers/meta-cloud-api.service';
-import { mapInboundMessage } from './inbound-message.mapper';
+import {
+  MappedInboundMessage,
+  mapEchoMessage,
+  mapInboundMessage,
+} from './inbound-message.mapper';
 import { parseStatusUpdate } from './message-delivery.mapper';
 import { MessageDeliveryStatusService } from '../chat/services/message-delivery-status.service';
 
@@ -154,14 +158,11 @@ export class WhatsAppWebhookController {
               continue;
             }
 
-            const downloaded = mapped.media
-              ? await this.metaCloudApiService.downloadMedia({
-                  tenantId: tenant.id,
-                  agentId: agent?.id,
-                  mediaId: mapped.media.id,
-                  fallbackMimeType: mapped.media.fallbackMimeType,
-                })
-              : null;
+            const media = await this.resolveMediaFields(
+              tenant.id,
+              agent?.id,
+              mapped,
+            );
 
             await this.chatService.handleIncomingCustomerMessage({
               tenantId: tenant.id,
@@ -170,10 +171,48 @@ export class WhatsAppWebhookController {
               customerName,
               text: mapped.text,
               whatsappMessageId,
-              mediaUrl: downloaded?.dataUrl,
-              mediaType: mapped.media
-                ? downloaded?.mimeType || mapped.media.fallbackMimeType
-                : undefined,
+              ...media,
+            });
+          }
+
+          // 4. Coexistencia (`smb_message_echoes`): mensajes enviados manualmente desde WhatsApp Business App
+          const messageEchoes = value.message_echoes ?? [];
+          for (const echo of messageEchoes) {
+            const toPhone = echo.to;
+            if (!toPhone) continue;
+
+            if (echo.type === 'unsupported') {
+              this.logger.debug(
+                `Eco unsupported ignorado (${echo.id || 'sin-id'}) hacia ${toPhone}`,
+              );
+              continue;
+            }
+
+            const mapped = mapEchoMessage(echo);
+            if (!mapped) {
+              this.logger.log(
+                `Eco de tipo no soportado (${echo.type}) hacia ${toPhone}`,
+              );
+              continue;
+            }
+
+            const customerName = contacts.find(
+              (c: any) => c.wa_id === toPhone,
+            )?.profile?.name;
+            const media = await this.resolveMediaFields(
+              tenant.id,
+              agent?.id,
+              mapped,
+            );
+
+            await this.chatService.handleOutgoingEchoMessage({
+              tenantId: tenant.id,
+              agentId: agent?.id,
+              toPhone,
+              customerName,
+              text: mapped.text,
+              whatsappMessageId: echo.id,
+              ...media,
             });
           }
         }
@@ -189,5 +228,25 @@ export class WhatsAppWebhookController {
       // Siempre retornamos 200 a Meta para evitar retries infinitos
       return res.status(HttpStatus.OK).send('EVENT_RECEIVED');
     }
+  }
+
+  private async resolveMediaFields(
+    tenantId: string,
+    agentId: string | undefined,
+    mapped: MappedInboundMessage,
+  ): Promise<{ mediaUrl?: string; mediaType?: string }> {
+    if (!mapped.media) return {};
+
+    const downloaded = await this.metaCloudApiService.downloadMedia({
+      tenantId,
+      agentId,
+      mediaId: mapped.media.id,
+      fallbackMimeType: mapped.media.fallbackMimeType,
+    });
+
+    return {
+      mediaUrl: downloaded?.dataUrl,
+      mediaType: downloaded?.mimeType || mapped.media.fallbackMimeType,
+    };
   }
 }
