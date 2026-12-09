@@ -1,0 +1,110 @@
+import { BadRequestException } from '@nestjs/common';
+import { HttpService } from '@nestjs/axios';
+import { ConfigService } from '@nestjs/config';
+import { of } from 'rxjs';
+import { MetaEmbeddedSignupService } from './meta-embedded-signup.service';
+
+describe('MetaEmbeddedSignupService', () => {
+  const buildService = (envOverrides: Record<string, string> = {}) => {
+    const env: Record<string, string> = {
+      META_APP_ID: '1181650214331515',
+      META_EMBEDDED_SIGNUP_CONFIG_ID: '3906608016159679',
+      META_APP_SECRET: 'secret-123',
+      META_GRAPH_URL: 'https://graph.facebook.com',
+      META_API_VERSION: 'v21.0',
+      ...envOverrides,
+    };
+
+    const configService = {
+      get: jest.fn((key: string, defaultVal?: string) => env[key] ?? defaultVal),
+    };
+
+    const httpService = {
+      get: jest.fn(),
+      post: jest.fn(),
+    };
+
+    const service = new MetaEmbeddedSignupService(
+      httpService as unknown as HttpService,
+      configService as unknown as ConfigService,
+    );
+
+    return { service, httpService };
+  };
+
+  it('debe exponer configuración pública sin filtrar META_APP_SECRET', () => {
+    const { service } = buildService();
+    expect(service.getPublicConfig()).toEqual({
+      appId: '1181650214331515',
+      configId: '3906608016159679',
+      apiVersion: 'v21.0',
+      isSecretConfigured: true,
+    });
+  });
+
+  it('debe fallar claramente si falta META_APP_SECRET', async () => {
+    const { service } = buildService({ META_APP_SECRET: '' });
+
+    await expect(
+      service.completeOnboarding({ code: 'auth-code-1', wabaId: 'waba-1', phoneNumberId: 'phone-1' }),
+    ).rejects.toThrow(BadRequestException);
+  });
+
+  it('debe canjear el code, obtener número visible y suscribir webhooks de la WABA', async () => {
+    const { service, httpService } = buildService();
+
+    httpService.get
+      .mockReturnValueOnce(of({ data: { access_token: 'EAA-TOKEN-123' } }))
+      .mockReturnValueOnce(of({ data: { display_phone_number: '+54 9 223 555-0199' } }));
+    httpService.post.mockReturnValueOnce(of({ data: { success: true } }));
+
+    const result = await service.completeOnboarding({
+      code: 'oauth-code-xyz',
+      wabaId: 'waba-999',
+      phoneNumberId: 'phone-888',
+    });
+
+    expect(httpService.get).toHaveBeenNthCalledWith(
+      1,
+      'https://graph.facebook.com/v21.0/oauth/access_token',
+      {
+        params: {
+          client_id: '1181650214331515',
+          client_secret: 'secret-123',
+          code: 'oauth-code-xyz',
+        },
+      },
+    );
+    expect(httpService.post).toHaveBeenCalledWith(
+      'https://graph.facebook.com/v21.0/waba-999/subscribed_apps',
+      {},
+      { headers: { Authorization: 'Bearer EAA-TOKEN-123' } },
+    );
+    expect(result).toEqual({
+      accessToken: 'EAA-TOKEN-123',
+      wabaId: 'waba-999',
+      phoneNumberId: 'phone-888',
+      displayPhoneNumber: '+54 9 223 555-0199',
+      webhookSubscribed: true,
+    });
+  });
+
+  it('debe resolver el phoneNumberId desde la WABA si el evento no lo incluyó', async () => {
+    const { service, httpService } = buildService();
+
+    httpService.get
+      .mockReturnValueOnce(of({ data: { access_token: 'EAA-TOKEN-123' } }))
+      .mockReturnValueOnce(
+        of({ data: { data: [{ id: 'phone-auto-1', display_phone_number: '+54 9 223 444-0000' }] } }),
+      );
+    httpService.post.mockReturnValueOnce(of({ data: { success: true } }));
+
+    const result = await service.completeOnboarding({
+      code: 'oauth-code-xyz',
+      wabaId: 'waba-999',
+    });
+
+    expect(result.phoneNumberId).toBe('phone-auto-1');
+    expect(result.displayPhoneNumber).toBe('+54 9 223 444-0000');
+  });
+});

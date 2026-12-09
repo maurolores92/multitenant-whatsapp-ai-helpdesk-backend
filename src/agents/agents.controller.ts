@@ -14,6 +14,8 @@ import { Role } from '@prisma/client';
 import { AgentsService } from './agents.service';
 import { CreateAgentDto, UpdateAgentDto } from './dto/agent.dto';
 import { UpdateWhatsAppConfigDto } from './dto/update-whatsapp-config.dto';
+import { EmbeddedSignupDto } from './dto/embedded-signup.dto';
+import { MetaEmbeddedSignupService } from '../whatsapp/providers/meta-embedded-signup.service';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { PermissionsGuard } from '../auth/guards/permissions.guard';
 import { RequirePermissions } from '../auth/decorators/require-permissions.decorator';
@@ -26,7 +28,16 @@ import { resolveChatAreas } from '../auth/chat-access.helper';
 @Controller('agents')
 @UseGuards(JwtAuthGuard, PermissionsGuard)
 export class AgentsController {
-  constructor(private readonly agentsService: AgentsService) {}
+  constructor(
+    private readonly agentsService: AgentsService,
+    private readonly metaEmbeddedSignup: MetaEmbeddedSignupService,
+  ) {}
+
+  @RequirePermissions(PERMISSIONS.MANAGE_WHATSAPP_CONFIG)
+  @Get('whatsapp/embedded-signup-config')
+  getEmbeddedSignupConfig() {
+    return this.metaEmbeddedSignup.getPublicConfig();
+  }
 
   @Get()
   async list(
@@ -120,6 +131,45 @@ export class AgentsController {
       dto,
       user.id,
     );
+  }
+
+  @RequirePermissions(PERMISSIONS.MANAGE_WHATSAPP_CONFIG)
+  @Post(':agentId/whatsapp-embedded-signup')
+  async completeEmbeddedSignup(
+    @CurrentTenant() currentTenantId: string,
+    @CurrentUser() user: any,
+    @Param('agentId') agentId: string,
+    @Body() dto: EmbeddedSignupDto,
+    @Query('tenantId') queryTenantId?: string,
+  ) {
+    const targetTenantId =
+      user.role === Role.SUPER_ADMIN && queryTenantId
+        ? queryTenantId
+        : currentTenantId;
+
+    const onboarding = await this.metaEmbeddedSignup.completeOnboarding({
+      code: dto.code,
+      wabaId: dto.wabaId,
+      phoneNumberId: dto.phoneNumberId,
+    });
+
+    const updated = await this.agentsService.updateWhatsAppConfig(
+      targetTenantId,
+      agentId,
+      {
+        whatsappPhoneNumberId: onboarding.phoneNumberId ?? undefined,
+        whatsappWabaId: onboarding.wabaId ?? undefined,
+        whatsappAccessToken: onboarding.accessToken,
+        whatsappPhone:
+          onboarding.displayPhoneNumber || dto.whatsappPhone || undefined,
+      },
+      user.id,
+    );
+
+    return {
+      ...updated,
+      webhookSubscribed: onboarding.webhookSubscribed,
+    };
   }
 
   @RequirePermissions(PERMISSIONS.MANAGE_WHATSAPP_CONFIG)
