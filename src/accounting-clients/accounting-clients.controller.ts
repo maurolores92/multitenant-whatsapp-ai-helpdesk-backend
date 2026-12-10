@@ -13,7 +13,7 @@ import {
   UseInterceptors,
 } from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
-import { AgentArea } from '@prisma/client';
+import { AccountingOptOutOrigin, AgentArea } from '@prisma/client';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { PermissionsGuard } from '../auth/guards/permissions.guard';
 import { AreaGuard } from '../auth/guards/area.guard';
@@ -28,6 +28,8 @@ import { CreateAccountingClientDto } from './dto/create-accounting-client.dto';
 import { UpdateAccountingClientDto } from './dto/update-accounting-client.dto';
 import { UpdateAccountingClientStatusDto } from './dto/update-accounting-client-status.dto';
 import { AccountingClientsImportService } from './services/accounting-clients-import.service';
+import { AccountingClientOptOutService } from './services/accounting-client-opt-out.service';
+import { UpdateAccountingClientOptOutDto } from './dto/update-accounting-client-opt-out.dto';
 
 const MAX_IMPORT_FILE_BYTES = 5 * 1024 * 1024;
 
@@ -49,6 +51,7 @@ export class AccountingClientsController {
   constructor(
     private readonly accountingClientsService: AccountingClientsService,
     private readonly importService: AccountingClientsImportService,
+    private readonly optOutService: AccountingClientOptOutService,
   ) {}
 
   @Get()
@@ -94,6 +97,23 @@ export class AccountingClientsController {
     @Body() dto: UpdateAccountingClientStatusDto,
   ) {
     return this.accountingClientsService.setStatus(tenantId, id, dto, userId);
+  }
+
+  /** Baja o alta cargada por un operador (el cliente lo pidió por otro medio). */
+  @Patch(':id/opt-out')
+  setOptOut(
+    @CurrentTenant() tenantId: string,
+    @CurrentUser('id') userId: string,
+    @Param('id') id: string,
+    @Body() dto: UpdateAccountingClientOptOutDto,
+  ) {
+    return this.optOutService.setOptOut({
+      tenantId,
+      clientId: id,
+      optedOut: dto.optedOut,
+      origin: AccountingOptOutOrigin.OPERATOR,
+      userId,
+    });
   }
 
   @Patch(':id')

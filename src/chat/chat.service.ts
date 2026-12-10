@@ -169,7 +169,7 @@ export class ChatService {
     // 7a. Contadores: la IA no conversa; solo se registra la respuesta (y el mensaje final del mes)
     if (resolvedAgent?.area === AgentArea.ACCOUNTING) {
       void this.accountingReply
-        .handleReply({ tenantId, agentId: resolvedAgent.id, phone: customer.phone })
+        .handleReply({ tenantId, agentId: resolvedAgent.id, phone: customer.phone, text })
         .catch((err) => this.logger.error(`Error registrando respuesta de Contadores: ${err.message}`, err.stack));
       return { customer, conversation, message };
     }

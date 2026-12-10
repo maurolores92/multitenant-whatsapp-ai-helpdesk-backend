@@ -18,6 +18,8 @@ export interface OutreachClientState {
   hasReplied: boolean;
   lastAiMessageAt: Date | null;
   cycleMonth: string | null;
+  /** Pidió la baja: no se le envía nada */
+  optedOutAt?: Date | null;
 }
 
 export type OutreachDecision =
@@ -37,7 +39,7 @@ const latestReachedSlot = (
 
 /**
  * Decide qué mensaje le corresponde a un cliente en este momento (hora argentina). Solo reglas:
- * - Inactivos, quienes ya respondieron este mes o de otro ciclo: nada.
+ * - Inactivos, dados de baja, quienes ya respondieron este mes o de otro ciclo: nada.
  * - La campaña dura `sendDays` días desde `firstSendDay`; cada día se escribe en cada horario configurado
  *   (ej. 09:00 y 17:00) mientras el cliente no responda.
  * - Día 1 de campaña: mensaje inicial. Día 2: insistencia nivel 1. Día 3: nivel 2. Y así.
@@ -51,6 +53,7 @@ export const decideOutreach = (
 ): OutreachDecision => {
   if (
     !client.isActive ||
+    client.optedOutAt ||
     client.hasReplied ||
     client.cycleMonth !== clock.monthKey
   )

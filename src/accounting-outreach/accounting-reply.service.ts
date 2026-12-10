@@ -1,18 +1,38 @@
-import { AccountingReplyOrigin } from '@prisma/client';
+import {
+  AccountingClient,
+  AccountingOptOutOrigin,
+  AccountingReplyOrigin,
+} from '@prisma/client';
 import { Injectable, Logger } from '@nestjs/common';
 import { toDeliveryFields } from '../whatsapp/message-delivery.mapper';
 import { PrismaService } from '../prisma/prisma.service';
 import { MetaCloudApiService } from '../whatsapp/providers/meta-cloud-api.service';
+import { AccountingClientOptOutService } from '../accounting-clients/services/accounting-client-opt-out.service';
 import { readArgentinaClock } from './argentina-clock';
 import { parseOutreachMessages } from './outreach-messages';
 import {
   recordOutreachMessage,
   renderOutreachBody,
 } from './outreach-conversation.recorder';
+import {
+  OPT_IN_CONFIRMATION,
+  OPT_OUT_CONFIRMATION,
+  parseOptOutKeyword,
+} from './opt-out-keyword';
+
+interface ReplyParams {
+  tenantId: string;
+  agentId: string;
+  phone: string;
+  /** Texto del mensaje del cliente: BAJA / ALTA cambian su suscripción */
+  text?: string;
+}
 
 /**
  * Respuestas de clientes en la línea de Contadores. No hay conversación con IA:
- * la primera respuesta del mes marca "Respondió" y recibe el mensaje final; las siguientes solo se registran.
+ * - BAJA / ALTA (solo esa palabra) dan de baja o de alta al cliente y se le confirma.
+ * - La primera respuesta del mes marca "Respondió" y recibe el mensaje final (salvo que esté dado de baja);
+ *   las siguientes solo se registran.
  */
 @Injectable()
 export class AccountingReplyService {
@@ -21,18 +41,21 @@ export class AccountingReplyService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly metaCloudApi: MetaCloudApiService,
+    private readonly optOutService: AccountingClientOptOutService,
   ) {}
 
-  async handleReply(params: {
-    tenantId: string;
-    agentId: string;
-    phone: string;
-  }) {
+  async handleReply(params: ReplyParams) {
     const { tenantId, agentId, phone } = params;
     const client = await this.prisma.accountingClient.findUnique({
       where: { tenantId_phone: { tenantId, phone } },
     });
     if (!client) return;
+
+    const keyword = parseOptOutKeyword(params.text);
+    if (keyword === 'OPT_OUT')
+      return this.changeSubscription(params, client, true);
+    if (keyword === 'OPT_IN' && client.optedOutAt)
+      return this.changeSubscription(params, client, false);
 
     const now = new Date();
     const monthKey = readArgentinaClock(now).monthKey;
@@ -54,7 +77,7 @@ export class AccountingReplyService {
         }),
       },
     });
-    if (!isFirstReplyThisCycle) return;
+    if (!isFirstReplyThisCycle || client.optedOutAt) return;
 
     const config = await this.prisma.accountingOutreachConfig.findUnique({
       where: { agentId },
@@ -64,7 +87,45 @@ export class AccountingReplyService {
       : '';
     if (!finalBody) return;
 
-    const text = renderOutreachBody(finalBody, client.name);
+    await this.sendText(
+      params,
+      client,
+      renderOutreachBody(finalBody, client.name),
+    );
+    this.logger.log(
+      `[Contadores] ${client.name} respondió: mensaje final enviado`,
+    );
+  }
+
+  /** Registra la baja o el alta pedida por WhatsApp y se la confirma al cliente (ventana de 24 h abierta). */
+  private async changeSubscription(
+    params: ReplyParams,
+    client: AccountingClient,
+    optedOut: boolean,
+  ) {
+    await this.optOutService.setOptOut({
+      tenantId: params.tenantId,
+      clientId: client.id,
+      optedOut,
+      origin: AccountingOptOutOrigin.WHATSAPP,
+    });
+    await this.sendText(
+      params,
+      client,
+      optedOut ? OPT_OUT_CONFIRMATION : OPT_IN_CONFIRMATION,
+    );
+    this.logger.log(
+      `[Contadores] ${client.name} respondió ${optedOut ? 'BAJA' : 'ALTA'}`,
+    );
+  }
+
+  /** Envía texto libre al cliente, lo cuenta como mensaje del sistema y lo deja en su chat. */
+  private async sendText(
+    params: ReplyParams,
+    client: AccountingClient,
+    text: string,
+  ) {
+    const { tenantId, agentId, phone } = params;
     const sent = await this.metaCloudApi.sendTextMessage({
       tenantId,
       agentId,
@@ -83,8 +144,5 @@ export class AccountingReplyService {
       content: text,
       delivery: toDeliveryFields(sent),
     });
-    this.logger.log(
-      `[Contadores] ${client.name} respondió: mensaje final enviado`,
-    );
   }
 }

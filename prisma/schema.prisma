@@ -636,6 +636,8 @@ model AccountingClient {
   replyOrigin       AccountingReplyOrigin? // Origen de la respuesta del ciclo (null: no respondió)
   repliedAtLevel    Int? // Nivel del último mensaje recibido cuando respondió por primera vez en el ciclo (null: sin mensaje previo)
   cycleMonth        String? // Mes del ciclo actual (aaaa-mm, hora argentina). Al cambiar de mes se reinicia el seguimiento
+  optedOutAt        DateTime? // Pidió la baja: no recibe ningún mensaje programado hasta que vuelva a darse de alta
+  optOutOrigin      AccountingOptOutOrigin? // Cómo se registró la baja (null: no está dado de baja)
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -643,7 +645,14 @@ model AccountingClient {
   @@unique([tenantId, phone])
   @@index([tenantId, hasReplied])
   @@index([tenantId, isActive])
+  @@index([tenantId, optedOutAt])
   @@map("accounting_clients")
+}
+
+/// Cómo se registró la baja de un Cliente Contador
+enum AccountingOptOutOrigin {
+  WHATSAPP // El cliente respondió BAJA
+  OPERATOR // La cargó un operador desde el panel
 }
 
 /// De dónde salió la respuesta de un Cliente Contador en el ciclo actual

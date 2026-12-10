@@ -27,6 +27,13 @@ const decideAt = (client: OutreachClientState, date: Date) =>
   decideOutreach(SETTINGS, client, readArgentinaClock(date));
 
 describe('decideOutreach', () => {
+  it('no debe escribirle a un cliente dado de baja', () => {
+    const optedOut = { ...CLIENT, optedOutAt: ar(1, 8) };
+
+    const decision = decideAt(optedOut, ar(1, 9));
+
+    expect(decision).toBeNull();
+  });
   it('debe enviar el mensaje inicial el primer día a partir del primer horario', () => {
     const before = decideAt(CLIENT, ar(1, 8, 59));
     const atNine = decideAt(CLIENT, ar(1, 9));

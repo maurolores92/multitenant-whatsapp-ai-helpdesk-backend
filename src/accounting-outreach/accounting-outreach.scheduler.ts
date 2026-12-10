@@ -87,6 +87,7 @@ export class AccountingOutreachScheduler {
       where: {
         tenantId: config.tenantId,
         isActive: true,
+        optedOutAt: null,
         hasReplied: false,
         cycleMonth: clock.monthKey,
       },

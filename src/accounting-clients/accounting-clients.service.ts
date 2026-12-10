@@ -17,6 +17,16 @@ import { UpdateAccountingClientStatusDto } from './dto/update-accounting-client-
 const DEFAULT_PAGE_SIZE = 10;
 const AUDIT_ENTITY = 'AccountingClient';
 
+/** Filtro de estado: "activos" son los que reciben envíos (habilitados y sin baja). */
+const STATUS_WHERE: Record<
+  NonNullable<ListAccountingClientsDto['status']>,
+  Prisma.AccountingClientWhereInput
+> = {
+  active: { isActive: true, optedOutAt: null },
+  inactive: { isActive: false },
+  opted_out: { optedOutAt: { not: null } },
+};
+
 /**
  * Listado de Clientes Contadores: alta, edición, baja y consulta paginada con filtros.
  */
@@ -157,7 +167,7 @@ export class AccountingClientsService {
     return {
       tenantId,
       ...(query.replied ? { hasReplied: query.replied === 'yes' } : {}),
-      ...(query.status ? { isActive: query.status === 'active' } : {}),
+      ...(query.status ? STATUS_WHERE[query.status] : {}),
       ...(search
         ? {
             OR: [

@@ -45,10 +45,10 @@ export class ListAccountingClientsDto {
   @IsIn(['yes', 'no'])
   replied?: 'yes' | 'no';
 
-  /** Filtro de estado: activos reciben los envíos mensuales */
+  /** Filtro de estado: activos reciben los envíos mensuales; dados de baja pidieron no recibirlos */
   @IsOptional()
-  @IsIn(['active', 'inactive'])
-  status?: 'active' | 'inactive';
+  @IsIn(['active', 'inactive', 'opted_out'])
+  status?: 'active' | 'inactive' | 'opted_out';
 
   @IsOptional()
   @IsIn(ACCOUNTING_CLIENT_SORT_FIELDS)

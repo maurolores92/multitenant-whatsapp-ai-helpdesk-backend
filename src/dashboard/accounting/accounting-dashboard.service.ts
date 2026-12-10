@@ -49,7 +49,9 @@ export class AccountingDashboardService {
 
   private async loadCampaign(tenantId: string, now: Date) {
     const clock = readArgentinaClock(now);
-    const cycle = { tenantId, isActive: true, cycleMonth: clock.monthKey };
+    // Clientes que reciben la campaña: habilitados y sin baja
+    const receiving = { tenantId, isActive: true, optedOutAt: null };
+    const cycle = { ...receiving, cycleMonth: clock.monthKey };
 
     // Actividad del sistema: solo respuestas recibidas por WhatsApp (no las marcadas en el Excel)
     const viaWhatsApp = { replyOrigin: AccountingReplyOrigin.WHATSAPP };
@@ -62,6 +64,7 @@ export class AccountingDashboardService {
       config,
       active,
       inactive,
+      optedOut,
       byOrigin,
       byLevel,
       repliedTodayCount,
@@ -72,11 +75,12 @@ export class AccountingDashboardService {
         where: { tenantId, agent: { area: AgentArea.ACCOUNTING } },
         orderBy: { createdAt: 'asc' },
       }),
-      this.prisma.accountingClient.count({
-        where: { tenantId, isActive: true },
-      }),
+      this.prisma.accountingClient.count({ where: receiving }),
       this.prisma.accountingClient.count({
         where: { tenantId, isActive: false },
+      }),
+      this.prisma.accountingClient.count({
+        where: { tenantId, optedOutAt: { not: null } },
       }),
       this.prisma.accountingClient.groupBy({
         by: ['replyOrigin'],
@@ -115,6 +119,7 @@ export class AccountingDashboardService {
       clients: {
         active,
         inactive,
+        optedOut,
         replied,
         repliedViaWhatsApp,
         repliedImported,
