@@ -42,7 +42,7 @@ export class MetaEmbeddedSignupService {
       configId: this.configService
         .get<string>('META_EMBEDDED_SIGNUP_CONFIG_ID', '')
         .trim(),
-      apiVersion: this.configService.get<string>('META_API_VERSION', 'v21.0'),
+      apiVersion: this.configService.get<string>('META_API_VERSION', 'v27.0'),
       isSecretConfigured: Boolean(
         this.configService.get<string>('META_APP_SECRET', '').trim(),
       ),
@@ -62,7 +62,7 @@ export class MetaEmbeddedSignupService {
     );
     const apiVersion = this.configService.get<string>(
       'META_API_VERSION',
-      'v21.0',
+      'v27.0',
     );
     const appId = this.configService.get<string>('META_APP_ID', '').trim();
     const appSecret = this.configService

@@ -17,7 +17,7 @@ export class MetaCloudApiService implements IWhatsAppProvider {
     private readonly prisma: PrismaService,
   ) {
     this.graphUrl = this.configService.get<string>('META_GRAPH_URL', 'https://graph.facebook.com');
-    this.apiVersion = this.configService.get<string>('META_API_VERSION', 'v21.0');
+    this.apiVersion = this.configService.get<string>('META_API_VERSION', 'v27.0');
   }
 
   /**

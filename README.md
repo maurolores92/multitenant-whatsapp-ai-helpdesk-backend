@@ -1,16 +1,16 @@
 # 🚀 Backend - WhatsApp AI CRM & Technical Service API
 
-API REST y servidor WebSockets construido con **NestJS 11**, **Prisma ORM** y **PostgreSQL**. Administra la lógica de negocio multi-inquilino, el motor de triaje y diagnóstico con IA (Google Gemini), y la integración oficial con **Meta WhatsApp Business Cloud API**.
+API REST y servidor WebSockets construido con **NestJS 12**, **Prisma ORM 7** y **PostgreSQL**. Administra la lógica de negocio multi-inquilino, el motor de triaje y diagnóstico con IA (Google Gemini), y la integración oficial con **Meta WhatsApp Business Cloud API**.
 
 ---
 
 ## 🛠️ Stack Tecnológico
 
-- **Framework**: [NestJS 11](https://nestjs.com/)
-- **ORM**: [Prisma 6](https://www.prisma.io/)
-- **Base de Datos**: PostgreSQL 16
-- **Motor de IA**: [@google/genai](https://github.com/google-gemini/generative-ai-js) (Google Gemini 2.0 Flash)
-- **Mensajería Oficial**: Meta Graph API v21.0
+- **Framework**: [NestJS 12](https://nestjs.com/)
+- **ORM**: [Prisma 7](https://www.prisma.io/)
+- **Base de Datos**: PostgreSQL 19
+- **Motor de IA**: [@google/genai](https://github.com/google-gemini/generative-ai-js) (Google Gemini 3.8 Flash)
+- **Mensajería Oficial**: Meta Graph API v27.0
 - **Comunicación en Tiempo Real**: Socket.IO Gateway (`@nestjs/websockets`)
 - **Autenticación & Seguridad**: Passport JWT, BcryptJS, Class-Validator, RBAC
 
@@ -50,7 +50,7 @@ JWT_SECRET="tu-clave-secreta-jwt-super-segura"
 JWT_EXPIRES_IN="7d"
 
 # Meta WhatsApp Cloud API
-META_API_VERSION="v21.0"
+META_API_VERSION="v27.0"
 META_GRAPH_URL="https://graph.facebook.com"
 META_WEBHOOK_VERIFY_TOKEN="meta_webhook_verify_token_whatsapp_crm"
 
@@ -60,7 +60,7 @@ META_DEFAULT_ACCESS_TOKEN=""
 
 # Proveedor de Inteligencia Artificial
 AI_PROVIDER="gemini"
-GEMINI_MODEL="gemini-2.0-flash"
+GEMINI_MODEL="gemini-3.8-flash"
 GEMINI_API_KEY="tu-api-key-de-gemini"
 ```
 

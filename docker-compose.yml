@@ -14,7 +14,7 @@ services:
       DATABASE_URL: postgresql://${POSTGRES_USER:-postgres}:${POSTGRES_PASSWORD:-postgres}@${POSTGRES_HOST:-postgres}:${POSTGRES_PORT:-5432}/${POSTGRES_DB:-postgres}?schema=public
       JWT_SECRET: ${JWT_SECRET:-change-this-secret-in-coolify}
       JWT_EXPIRES_IN: ${JWT_EXPIRES_IN:-7d}
-      META_API_VERSION: ${META_API_VERSION:-v21.0}
+      META_API_VERSION: ${META_API_VERSION:-v27.0}
       META_GRAPH_URL: ${META_GRAPH_URL:-https://graph.facebook.com}
       META_WEBHOOK_VERIFY_TOKEN: ${META_WEBHOOK_VERIFY_TOKEN:-meta_webhook_verify_token_whatsapp_crm}
       AI_PROVIDER: ${AI_PROVIDER:-gemini}
