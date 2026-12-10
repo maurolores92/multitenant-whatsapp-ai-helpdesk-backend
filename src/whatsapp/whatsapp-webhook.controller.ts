@@ -8,12 +8,11 @@ import {
   HttpStatus,
   Logger,
   ForbiddenException,
+  UseGuards,
 } from '@nestjs/common';
 import type { Response } from 'express';
 import { ConfigService } from '@nestjs/config';
-import { PrismaService } from '../prisma/prisma.service';
 import { ChatService } from '../chat/chat.service';
-import { ensureDefaultTechnicalAgent } from '../agents/agents.helper';
 import { MetaCloudApiService } from './providers/meta-cloud-api.service';
 import {
   MappedInboundMessage,
@@ -22,6 +21,13 @@ import {
 } from './inbound-message.mapper';
 import { parseStatusUpdate } from './message-delivery.mapper';
 import { MessageDeliveryStatusService } from '../chat/services/message-delivery-status.service';
+import { MetaWebhookSignatureGuard } from './guards/meta-webhook-signature.guard';
+import { matchesVerifyToken } from './meta-webhook-security';
+import { WebhookLineResolver } from './services/webhook-line.resolver';
+import type {
+  MetaWebhookChangeValue,
+  MetaWebhookPayload,
+} from './interfaces/meta-webhook-payload.interface';
 
 @Controller('whatsapp/webhook')
 export class WhatsAppWebhookController {
@@ -29,7 +35,7 @@ export class WhatsAppWebhookController {
 
   constructor(
     private readonly configService: ConfigService,
-    private readonly prisma: PrismaService,
+    private readonly lineResolver: WebhookLineResolver,
     private readonly chatService: ChatService,
     private readonly metaCloudApiService: MetaCloudApiService,
     private readonly deliveryStatus: MessageDeliveryStatusService,
@@ -46,18 +52,24 @@ export class WhatsAppWebhookController {
     @Query('hub.challenge') challenge: string,
     @Res() res: Response,
   ) {
-    const expectedToken = this.configService.get<string>(
-      'META_WEBHOOK_VERIFY_TOKEN',
-      'meta_webhook_verify_token_whatsapp_crm',
-    );
+    const expectedToken = this.configService
+      .get<string>('META_WEBHOOK_VERIFY_TOKEN', '')
+      .trim();
 
-    if (mode === 'subscribe' && token === expectedToken) {
+    if (!expectedToken) {
+      this.logger.error(
+        'META_WEBHOOK_VERIFY_TOKEN no está configurado: no se puede verificar el webhook de Meta.',
+      );
+      throw new ForbiddenException('Verificación de webhook no configurada');
+    }
+
+    if (matchesVerifyToken(mode, token, expectedToken)) {
       this.logger.log('✔ Handshake de verificación de Meta Webhook exitoso.');
       return res.status(HttpStatus.OK).send(challenge);
     }
 
     this.logger.warn(
-      `Intento de verificación de webhook no autorizado. Token recibido: ${token}`,
+      'Intento de verificación de webhook rechazado: token incorrecto.',
     );
     throw new ForbiddenException(
       'Verificación de webhook fallida: token no coincide',
@@ -65,168 +77,115 @@ export class WhatsAppWebhookController {
   }
 
   /**
-   * Endpoint receptor de mensajes y eventos de Meta WhatsApp Business Cloud API
+   * Endpoint receptor de mensajes y eventos de Meta WhatsApp Business Cloud API.
+   * Solo acepta avisos firmados por Meta (X-Hub-Signature-256).
    * POST /api/whatsapp/webhook
    */
   @Post()
-  async handleWebhookEvent(@Body() body: any, @Res() res: Response) {
+  @UseGuards(MetaWebhookSignatureGuard)
+  async handleWebhookEvent(
+    @Body() body: MetaWebhookPayload,
+    @Res() res: Response,
+  ) {
     try {
       if (body?.object !== 'whatsapp_business_account') {
         return res.status(HttpStatus.OK).send('EVENT_RECEIVED');
       }
 
-      const entries = body.entry ?? [];
-
-      for (const entry of entries) {
-        const changes = entry.changes ?? [];
-
-        for (const change of changes) {
-          const value = change.value;
-          if (!value || value.messaging_product !== 'whatsapp') continue;
-
-          const phoneNumberId = value.metadata?.phone_number_id;
-          if (!phoneNumberId) continue;
-
-          // 1. Identificar el Agente/Teléfono específico y su empresa (HelpCopies SRL)
-          let agent = await this.prisma.whatsAppAgent.findUnique({
-            where: { whatsappPhoneNumberId: phoneNumberId },
-            include: { tenant: true },
-          });
-
-          let tenant = agent?.tenant ?? null;
-
-          // Fallback por compatibilidad si aún estaba guardado solo en Tenant o modo pruebas
-          if (!tenant) {
-            tenant =
-              (await this.prisma.tenant.findUnique({
-                where: { whatsappPhoneNumberId: phoneNumberId },
-              })) ??
-              (await this.prisma.tenant.findFirst({
-                where: { isActive: true },
-                orderBy: { createdAt: 'asc' },
-              }));
-
-            if (tenant) {
-              const ensured = await ensureDefaultTechnicalAgent(
-                this.prisma,
-                tenant.id,
-              );
-              if (ensured) {
-                agent = { ...ensured, tenant };
-              }
-            }
-          }
-
-          if (!tenant || !tenant.isActive) {
-            this.logger.warn(
-              `Webhook recibido para Phone Number ID ${phoneNumberId}, pero no hay empresa activa vinculada.`,
-            );
-            continue;
-          }
-
-          if (agent && !agent.isActive) {
-            this.logger.warn(
-              `Webhook recibido para el agente inactivo '${agent.name}' (${phoneNumberId}). Mensaje ignorado.`,
-            );
-            continue;
-          }
-
-          // 2. Estados de entrega de nuestros mensajes (enviado / entregado / leído / fallido)
-          for (const rawStatus of value.statuses ?? []) {
-            const update = parseStatusUpdate(rawStatus);
-            if (update) await this.deliveryStatus.apply(tenant.id, update);
-          }
-
-          // 3. Procesar mensajes entrantes (texto e imágenes; Contadores también documentos, audios y videos)
-          const messages = value.messages ?? [];
-          const contacts = value.contacts ?? [];
-
-          for (const msg of messages) {
-            const fromPhone = msg.from;
-            const whatsappMessageId = msg.id;
-            const customerName = contacts.find(
-              (c: any) => c.wa_id === fromPhone,
-            )?.profile?.name;
-
-            if (!fromPhone) continue;
-
-            const mapped = mapInboundMessage(msg, agent?.area);
-            if (!mapped) {
-              this.logger.log(
-                `Mensaje de tipo no soportado por ahora (${msg.type}) de ${msg.from}`,
-              );
-              continue;
-            }
-
-            const media = await this.resolveMediaFields(
-              tenant.id,
-              agent?.id,
-              mapped,
-            );
-
-            await this.chatService.handleIncomingCustomerMessage({
-              tenantId: tenant.id,
-              agentId: agent?.id,
-              fromPhone,
-              customerName,
-              text: mapped.text,
-              whatsappMessageId,
-              ...media,
-            });
-          }
-
-          // 4. Coexistencia (`smb_message_echoes`): mensajes enviados manualmente desde WhatsApp Business App
-          const messageEchoes = value.message_echoes ?? [];
-          for (const echo of messageEchoes) {
-            const toPhone = echo.to;
-            if (!toPhone) continue;
-
-            if (echo.type === 'unsupported') {
-              this.logger.debug(
-                `Eco unsupported ignorado (${echo.id || 'sin-id'}) hacia ${toPhone}`,
-              );
-              continue;
-            }
-
-            const mapped = mapEchoMessage(echo);
-            if (!mapped) {
-              this.logger.log(
-                `Eco de tipo no soportado (${echo.type}) hacia ${toPhone}`,
-              );
-              continue;
-            }
-
-            const customerName = contacts.find(
-              (c: any) => c.wa_id === toPhone,
-            )?.profile?.name;
-            const media = await this.resolveMediaFields(
-              tenant.id,
-              agent?.id,
-              mapped,
-            );
-
-            await this.chatService.handleOutgoingEchoMessage({
-              tenantId: tenant.id,
-              agentId: agent?.id,
-              toPhone,
-              customerName,
-              text: mapped.text,
-              whatsappMessageId: echo.id,
-              ...media,
-            });
-          }
+      for (const entry of body.entry ?? []) {
+        for (const change of entry.changes ?? []) {
+          await this.processChange(change.value);
         }
       }
 
       // Meta requiere respuesta 200 OK inmediata
       return res.status(HttpStatus.OK).send('EVENT_RECEIVED');
     } catch (error) {
+      const err = error as Error;
       this.logger.error(
-        `Error procesando webhook de Meta: ${error.message}`,
-        error.stack,
+        `Error procesando webhook de Meta: ${err.message}`,
+        err.stack,
       );
       // Siempre retornamos 200 a Meta para evitar retries infinitos
       return res.status(HttpStatus.OK).send('EVENT_RECEIVED');
+    }
+  }
+
+  private async processChange(value: MetaWebhookChangeValue | undefined) {
+    if (!value || value.messaging_product !== 'whatsapp') return;
+
+    const phoneNumberId = value.metadata?.phone_number_id;
+    if (!phoneNumberId) return;
+
+    // 1. Identificar la línea (agente) y su empresa; un número no registrado se descarta
+    const line = await this.lineResolver.resolve(phoneNumberId);
+    if (!line) return;
+
+    const tenantId = line.tenant.id;
+    const agentId = line.agent?.id;
+    const contacts = value.contacts ?? [];
+    const contactName = (phone: string) =>
+      contacts.find((contact) => contact.wa_id === phone)?.profile?.name;
+
+    // 2. Estados de entrega de nuestros mensajes (enviado / entregado / leído / fallido)
+    for (const rawStatus of value.statuses ?? []) {
+      const update = parseStatusUpdate(rawStatus);
+      if (update) await this.deliveryStatus.apply(tenantId, update);
+    }
+
+    // 3. Mensajes entrantes (texto e imágenes; Contadores también documentos, audios y videos)
+    for (const msg of value.messages ?? []) {
+      const fromPhone = msg.from;
+      if (!fromPhone || !msg.id) continue;
+
+      const mapped = mapInboundMessage(msg, line.agent?.area);
+      if (!mapped) {
+        this.logger.log(
+          `Mensaje de tipo no soportado por ahora (${msg.type}) de ${fromPhone}`,
+        );
+        continue;
+      }
+
+      await this.chatService.handleIncomingCustomerMessage({
+        tenantId,
+        agentId,
+        fromPhone,
+        customerName: contactName(fromPhone),
+        text: mapped.text,
+        whatsappMessageId: msg.id,
+        ...(await this.resolveMediaFields(tenantId, agentId, mapped)),
+      });
+    }
+
+    // 4. Coexistencia (`smb_message_echoes`): mensajes enviados manualmente desde WhatsApp Business App
+    for (const echo of value.message_echoes ?? []) {
+      const toPhone = echo.to;
+      if (!toPhone) continue;
+
+      if (echo.type === 'unsupported') {
+        this.logger.debug(
+          `Eco unsupported ignorado (${echo.id || 'sin-id'}) hacia ${toPhone}`,
+        );
+        continue;
+      }
+
+      const mapped = mapEchoMessage(echo);
+      if (!mapped) {
+        this.logger.log(
+          `Eco de tipo no soportado (${echo.type}) hacia ${toPhone}`,
+        );
+        continue;
+      }
+
+      await this.chatService.handleOutgoingEchoMessage({
+        tenantId,
+        agentId,
+        toPhone,
+        customerName: contactName(toPhone),
+        text: mapped.text,
+        whatsappMessageId: echo.id,
+        ...(await this.resolveMediaFields(tenantId, agentId, mapped)),
+      });
     }
   }
 

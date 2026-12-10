@@ -52,7 +52,9 @@ JWT_EXPIRES_IN="7d"
 # Meta WhatsApp Cloud API
 META_API_VERSION="v27.0"
 META_GRAPH_URL="https://graph.facebook.com"
-META_WEBHOOK_VERIFY_TOKEN="meta_webhook_verify_token_whatsapp_crm"
+META_WEBHOOK_VERIFY_TOKEN="un-token-propio-y-aleatorio"
+# App Secret de la app de Meta: obligatorio, valida la firma de cada aviso del webhook
+META_APP_SECRET="app-secret-de-meta"
 
 # Credenciales por defecto para pruebas locales (Opcional si se configuran por empresa en la UI)
 META_DEFAULT_PHONE_NUMBER_ID=""

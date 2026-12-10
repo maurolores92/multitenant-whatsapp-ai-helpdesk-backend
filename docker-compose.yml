@@ -16,7 +16,12 @@ services:
       JWT_EXPIRES_IN: ${JWT_EXPIRES_IN:-7d}
       META_API_VERSION: ${META_API_VERSION:-v27.0}
       META_GRAPH_URL: ${META_GRAPH_URL:-https://graph.facebook.com}
-      META_WEBHOOK_VERIFY_TOKEN: ${META_WEBHOOK_VERIFY_TOKEN:-meta_webhook_verify_token_whatsapp_crm}
+      # Obligatorios: sin el token no se puede verificar el webhook en Meta, y sin el App Secret
+      # se rechazan todos los avisos entrantes (se valida la firma X-Hub-Signature-256).
+      META_WEBHOOK_VERIFY_TOKEN: ${META_WEBHOOK_VERIFY_TOKEN:-}
+      META_APP_ID: ${META_APP_ID:-}
+      META_APP_SECRET: ${META_APP_SECRET:-}
+      META_EMBEDDED_SIGNUP_CONFIG_ID: ${META_EMBEDDED_SIGNUP_CONFIG_ID:-}
       AI_PROVIDER: ${AI_PROVIDER:-gemini}
       GEMINI_MODEL: ${GEMINI_MODEL:-gemini-3.8-flash}
       GEMINI_API_KEY: ${GEMINI_API_KEY:-}

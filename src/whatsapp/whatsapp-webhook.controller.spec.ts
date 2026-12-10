@@ -1,25 +1,27 @@
 import { AgentArea } from '@prisma/client';
+import { ForbiddenException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import type { Response } from 'express';
 import { WhatsAppWebhookController } from './whatsapp-webhook.controller';
-import { PrismaService } from '../prisma/prisma.service';
+import { WebhookLineResolver } from './services/webhook-line.resolver';
 import { ChatService } from '../chat/chat.service';
 import { MetaCloudApiService } from './providers/meta-cloud-api.service';
 import { MessageDeliveryStatusService } from '../chat/services/message-delivery-status.service';
 
-describe('WhatsAppWebhookController (Coexistencia)', () => {
-  const buildController = () => {
-    const prisma = {
-      whatsAppAgent: {
-        findUnique: jest.fn().mockResolvedValue({
+const VERIFY_TOKEN = 'token-de-verificacion';
+
+describe('WhatsAppWebhookController', () => {
+  const buildController = (verifyToken = VERIFY_TOKEN) => {
+    const lineResolver = {
+      resolve: jest.fn().mockResolvedValue({
+        tenant: { id: 'tenant-1', isActive: true },
+        agent: {
           id: 'agent-1',
           name: 'Servicio Técnico',
           area: AgentArea.TECHNICAL_SERVICE,
           isActive: true,
-          tenant: { id: 'tenant-1', isActive: true },
-        }),
-      },
-      tenant: { findUnique: jest.fn(), findFirst: jest.fn() },
+        },
+      }),
     };
 
     const chatService = {
@@ -36,24 +38,103 @@ describe('WhatsAppWebhookController (Coexistencia)', () => {
     };
 
     const configService = {
-      get: jest.fn().mockReturnValue('meta_webhook_verify_token_whatsapp_crm'),
+      get: jest.fn().mockReturnValue(verifyToken),
     };
 
     const controller = new WhatsAppWebhookController(
       configService as unknown as ConfigService,
-      prisma as unknown as PrismaService,
+      lineResolver as unknown as WebhookLineResolver,
       chatService as unknown as ChatService,
       metaCloudApiService as unknown as MetaCloudApiService,
       deliveryStatus as unknown as MessageDeliveryStatusService,
     );
 
-    const res = {
-      status: jest.fn().mockReturnThis(),
-      send: jest.fn(),
-    } as unknown as Response;
+    const status = jest.fn().mockReturnThis();
+    const send = jest.fn();
+    const res = { status, send } as unknown as Response;
 
-    return { controller, chatService, metaCloudApiService, res };
+    return {
+      controller,
+      chatService,
+      metaCloudApiService,
+      lineResolver,
+      res,
+      status,
+      send,
+    };
   };
+
+  it('debe responder el challenge cuando Meta verifica con el token configurado', () => {
+    const { controller, res, send } = buildController();
+
+    controller.verifyWebhook('subscribe', VERIFY_TOKEN, 'challenge-123', res);
+
+    expect(send).toHaveBeenCalledWith('challenge-123');
+  });
+
+  it('debe rechazar la verificación con un token incorrecto', () => {
+    const { controller, res } = buildController();
+
+    const act = () =>
+      controller.verifyWebhook(
+        'subscribe',
+        'token-falso',
+        'challenge-123',
+        res,
+      );
+
+    expect(act).toThrow(ForbiddenException);
+  });
+
+  it('debe rechazar la verificación si no hay token configurado, sin usar uno por defecto', () => {
+    const { controller, res } = buildController('');
+
+    const act = () =>
+      controller.verifyWebhook(
+        'subscribe',
+        'meta_webhook_verify_token_whatsapp_crm',
+        'challenge-123',
+        res,
+      );
+
+    expect(act).toThrow(ForbiddenException);
+  });
+
+  it('debe descartar los mensajes de un número que no pertenece a ninguna línea', async () => {
+    const { controller, chatService, lineResolver, res, status } =
+      buildController();
+    lineResolver.resolve.mockResolvedValue(null);
+
+    await controller.handleWebhookEvent(
+      {
+        object: 'whatsapp_business_account',
+        entry: [
+          {
+            changes: [
+              {
+                value: {
+                  messaging_product: 'whatsapp',
+                  metadata: { phone_number_id: 'phone-id-ajeno' },
+                  messages: [
+                    {
+                      from: '5492235551111',
+                      id: 'wamid.1',
+                      type: 'text',
+                      text: { body: 'Hola' },
+                    },
+                  ],
+                },
+              },
+            ],
+          },
+        ],
+      },
+      res,
+    );
+
+    expect(chatService.handleIncomingCustomerMessage).not.toHaveBeenCalled();
+    expect(status).toHaveBeenCalledWith(200);
+  });
 
   it('debe sincronizar mensajes enviados desde la app móvil vía smb_message_echoes', async () => {
     const { controller, chatService, res } = buildController();
@@ -69,7 +150,9 @@ describe('WhatsAppWebhookController (Coexistencia)', () => {
                 value: {
                   messaging_product: 'whatsapp',
                   metadata: { phone_number_id: 'phone-id-1' },
-                  contacts: [{ wa_id: '5492235551111', profile: { name: 'Juan Pérez' } }],
+                  contacts: [
+                    { wa_id: '5492235551111', profile: { name: 'Juan Pérez' } },
+                  ],
                   message_echoes: [
                     {
                       from: '5492234000000',

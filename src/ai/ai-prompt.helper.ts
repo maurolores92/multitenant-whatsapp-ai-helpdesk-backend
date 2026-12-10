@@ -19,6 +19,7 @@ import {
   Type,
 } from '@google/genai';
 import type { PrismaService } from '../prisma/prisma.service';
+import { buildBusinessScopePolicy } from './business-scope.policy';
 
 const RULE_CATEGORY_LABEL: Record<AiRuleCategory, string> = {
   TONE: 'Tono y Estilo',
@@ -101,6 +102,8 @@ export function buildTenantAiSystemInstructions(
     );
     sections.push(`CATÁLOGO DE PROBLEMAS DEL ERP:\n${problemLines.join('\n')}`);
   }
+
+  sections.push(buildBusinessScopePolicy(tenant.name));
 
   return sections.join('\n\n');
 }

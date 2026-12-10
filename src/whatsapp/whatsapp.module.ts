@@ -4,6 +4,8 @@ import { MetaCloudApiService } from './providers/meta-cloud-api.service';
 import { MetaEmbeddedSignupService } from './providers/meta-embedded-signup.service';
 import { WhatsAppWebhookController } from './whatsapp-webhook.controller';
 import { ChatModule } from '../chat/chat.module';
+import { MetaWebhookSignatureGuard } from './guards/meta-webhook-signature.guard';
+import { WebhookLineResolver } from './services/webhook-line.resolver';
 
 @Module({
   imports: [
@@ -14,7 +16,12 @@ import { ChatModule } from '../chat/chat.module';
     forwardRef(() => ChatModule),
   ],
   controllers: [WhatsAppWebhookController],
-  providers: [MetaCloudApiService, MetaEmbeddedSignupService],
+  providers: [
+    MetaCloudApiService,
+    MetaEmbeddedSignupService,
+    MetaWebhookSignatureGuard,
+    WebhookLineResolver,
+  ],
   exports: [MetaCloudApiService, MetaEmbeddedSignupService],
 })
 export class WhatsAppModule {}

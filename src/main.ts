@@ -7,7 +7,10 @@ import { SecurityAccessLogService } from './security/services/security-access-lo
 import { SecurityIpBlockService } from './security/services/security-ip-block.service';
 
 async function bootstrap() {
-  const app = await NestFactory.create<NestExpressApplication>(AppModule);
+  // rawBody: el webhook de Meta verifica su firma sobre el cuerpo crudo (X-Hub-Signature-256)
+  const app = await NestFactory.create<NestExpressApplication>(AppModule, {
+    rawBody: true,
+  });
 
   app.useBodyParser('json', { limit: '10mb' });
   app.useBodyParser('urlencoded', { extended: true, limit: '10mb' });
