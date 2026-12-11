@@ -4,6 +4,7 @@ import { ConfigService } from '@nestjs/config';
 import { firstValueFrom } from 'rxjs';
 import { PrismaService } from '../../prisma/prisma.service';
 import { IWhatsAppProvider, SendMessageResult } from '../interfaces/whatsapp-provider.interface';
+import { SANDBOX_NOT_ALLOWED_ERROR_CODE, toSandboxAllowedListPhone } from './sandbox-argentina-phone';
 
 @Injectable()
 export class MetaCloudApiService implements IWhatsAppProvider {
@@ -141,30 +142,10 @@ export class MetaCloudApiService implements IWhatsAppProvider {
 
     const endpoint = `${this.graphUrl}/${this.apiVersion}/${phoneNumberId}/messages`;
 
-    const body = {
-      messaging_product: 'whatsapp',
-      recipient_type: 'individual',
-      to: normalizedPhone,
-      type: 'text',
-      text: {
-        preview_url: false,
-        body: text,
-      },
-    };
-
     try {
       this.logger.log(`[Meta Cloud API] Enviando mensaje a ${normalizedPhone}...`);
 
-      const response = await firstValueFrom(
-        this.httpService.post(endpoint, body, {
-          headers: {
-            Authorization: `Bearer ${accessToken}`,
-            'Content-Type': 'application/json',
-          },
-        }),
-      );
-
-      const messageId = response.data?.messages?.[0]?.id || `meta_${Date.now()}`;
+      const messageId = await this.postTextWithSandboxFallback(endpoint, accessToken, normalizedPhone, text);
 
       this.logger.log(`[Meta Cloud API] Mensaje enviado con éxito. WAMID: ${messageId}`);
 
@@ -177,6 +158,42 @@ export class MetaCloudApiService implements IWhatsAppProvider {
       this.logger.warn(`[Meta Cloud API] Mensaje a ${normalizedPhone} no enviado: ${metaError}`);
 
       return { status: 'FAILED', error: String(metaError) };
+    }
+  }
+
+  private async postText(endpoint: string, accessToken: string, to: string, text: string): Promise<string> {
+    const body = {
+      messaging_product: 'whatsapp',
+      recipient_type: 'individual',
+      to,
+      type: 'text',
+      text: { preview_url: false, body: text },
+    };
+    const response = await firstValueFrom(
+      this.httpService.post(endpoint, body, {
+        headers: { Authorization: `Bearer ${accessToken}`, 'Content-Type': 'application/json' },
+      }),
+    );
+    return response.data?.messages?.[0]?.id || `meta_${Date.now()}`;
+  }
+
+  // PARCHE TEMPORAL (videos de App Review): reintenta con el formato de la lista permitida del
+  // número de prueba de Meta. Quitar junto con sandbox-argentina-phone.ts después de grabar.
+  private async postTextWithSandboxFallback(
+    endpoint: string,
+    accessToken: string,
+    to: string,
+    text: string,
+  ): Promise<string> {
+    try {
+      return await this.postText(endpoint, accessToken, to, text);
+    } catch (error) {
+      const sandboxPhone = toSandboxAllowedListPhone(to);
+      const notAllowed = error.response?.data?.error?.code === SANDBOX_NOT_ALLOWED_ERROR_CODE;
+      if (!notAllowed || !sandboxPhone) throw error;
+
+      this.logger.warn(`[Meta Cloud API] ${to} fuera de la lista permitida; reintentando como ${sandboxPhone}.`);
+      return this.postText(endpoint, accessToken, sandboxPhone, text);
     }
   }
 
