@@ -119,9 +119,9 @@ export const PERMISSION_DEFINITIONS = [
   },
   {
     code: PERMISSIONS.MANAGE_WHATSAPP_CONFIG,
-    name: 'Configurar WhatsApp y Empresa',
+    name: 'Configurar WhatsApp de sus módulos',
     description:
-      'Permite configurar credenciales de Meta Cloud API y sincronización ERP',
+      'Permite configurar la línea de WhatsApp (Meta Cloud API) de los módulos asignados',
     category: 'admin',
   },
   {

@@ -24,6 +24,7 @@ import { CurrentTenant } from '../auth/decorators/current-tenant.decorator';
 import { PERMISSIONS } from '../auth/constants/permissions.constant';
 import { hasFullAreaAccess } from '../auth/area-access.helper';
 import { resolveChatAreas } from '../auth/chat-access.helper';
+import { AgentConfigAccessService } from './services/agent-config-access.service';
 
 @Controller('agents')
 @UseGuards(JwtAuthGuard, PermissionsGuard)
@@ -31,6 +32,7 @@ export class AgentsController {
   constructor(
     private readonly agentsService: AgentsService,
     private readonly metaEmbeddedSignup: MetaEmbeddedSignupService,
+    private readonly configAccess: AgentConfigAccessService,
   ) {}
 
   @RequirePermissions(PERMISSIONS.MANAGE_WHATSAPP_CONFIG)
@@ -65,6 +67,17 @@ export class AgentsController {
       );
     }
 
+    // Operadores que configuran WhatsApp: sus líneas con los datos de la línea (token enmascarado)
+    if (
+      !hasFullAreaAccess(user.role) &&
+      this.configAccess.canConfigureOwnLines(user)
+    ) {
+      return this.configAccess.listConfigurableLines(
+        targetTenantId,
+        user.areas ?? [],
+      );
+    }
+
     // Operadores: solo las líneas de sus módulos, sin datos de configuración
     if (!hasFullAreaAccess(user.role)) {
       return this.agentsService.listAgentLines(
@@ -84,6 +97,7 @@ export class AgentsController {
     @Body() dto: CreateAgentDto,
     @Query('tenantId') queryTenantId?: string,
   ) {
+    this.configAccess.assertCanManageModules(user);
     const targetTenantId =
       user.role === Role.SUPER_ADMIN && queryTenantId
         ? queryTenantId
@@ -100,6 +114,7 @@ export class AgentsController {
     @Body() dto: UpdateAgentDto,
     @Query('tenantId') queryTenantId?: string,
   ) {
+    this.configAccess.assertCanManageModules(user);
     const targetTenantId =
       user.role === Role.SUPER_ADMIN && queryTenantId
         ? queryTenantId
@@ -125,6 +140,11 @@ export class AgentsController {
       user.role === Role.SUPER_ADMIN && queryTenantId
         ? queryTenantId
         : currentTenantId;
+    await this.configAccess.assertCanConfigureLine(
+      targetTenantId,
+      agentId,
+      user,
+    );
     return this.agentsService.updateWhatsAppConfig(
       targetTenantId,
       agentId,
@@ -146,6 +166,11 @@ export class AgentsController {
       user.role === Role.SUPER_ADMIN && queryTenantId
         ? queryTenantId
         : currentTenantId;
+    await this.configAccess.assertCanConfigureLine(
+      targetTenantId,
+      agentId,
+      user,
+    );
 
     const onboarding = await this.metaEmbeddedSignup.completeOnboarding({
       code: dto.code,
@@ -182,6 +207,7 @@ export class AgentsController {
     @Param('agentId') agentId: string,
     @Query('tenantId') queryTenantId?: string,
   ) {
+    this.configAccess.assertCanManageModules(user);
     const targetTenantId =
       user.role === Role.SUPER_ADMIN && queryTenantId
         ? queryTenantId
