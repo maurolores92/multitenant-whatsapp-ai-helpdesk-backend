@@ -35,6 +35,8 @@ const buildDefaultNotice = (ticket: NoticeTicket, orderNumber: string) => {
 /**
  * Vincula el N° de Orden de Servicio del ERP al ticket y se lo envía al cliente por WhatsApp,
  * desde la línea que atendió la conversación, firmado por el operador.
+ * El destinatario es el contacto que escribió en el chat, no el cliente del ticket: la IA vincula el
+ * ticket al cliente del ERP, cuyo teléfono puede ser otro (sin ventana de 24 h abierta).
  */
 @Injectable()
 export class ServiceOrderNoticeService {
@@ -57,7 +59,13 @@ export class ServiceOrderNoticeService {
       include: {
         customer: true,
         equipment: true,
-        conversation: { select: { agentId: true } },
+        conversation: {
+          select: {
+            id: true,
+            agentId: true,
+            customer: { select: { id: true, name: true, phone: true } },
+          },
+        },
       },
     });
     if (!ticket) throw new NotFoundException('Ticket de soporte no encontrado');
@@ -84,12 +92,12 @@ export class ServiceOrderNoticeService {
       },
     });
 
-    const deliveryStatus = ticket.conversationId
+    const deliveryStatus = ticket.conversation
       ? await this.sendToConversation({
           tenantId,
-          conversationId: ticket.conversationId,
-          agentId: ticket.agentId ?? ticket.conversation?.agentId ?? undefined,
-          customer: ticket.customer,
+          conversationId: ticket.conversation.id,
+          agentId: ticket.conversation.agentId ?? ticket.agentId ?? undefined,
+          customer: ticket.conversation.customer,
           actorUserId,
           text: messageToSend,
         })

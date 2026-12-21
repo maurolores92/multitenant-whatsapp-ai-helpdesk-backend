@@ -133,10 +133,12 @@ export function buildCustomerConversationContext(params: {
       summary?: string | null;
     }>;
   }>;
+  /** Estado de los casos ya generados por el contacto (ver ticket-follow-up.context). */
+  followUpContext?: string;
   recentMessages: Pick<Message, 'senderType' | 'content'>[];
   latestMessage: string;
 }): string {
-  const { customerName, customerExternalCode, equipments, recentMessages, latestMessage } = params;
+  const { customerName, customerExternalCode, equipments, followUpContext, recentMessages, latestMessage } = params;
 
   const eqText =
     equipments.length > 0
@@ -201,6 +203,7 @@ export function buildCustomerConversationContext(params: {
     `FECHA Y HORA ACTUAL (Argentina): ${formattedArgNow} hs — ${isBusinessHours ? 'EN HORARIO LABORAL (L-V 08:00 a 18:00 hs)' : 'FUERA DE HORARIO LABORAL'}`,
     `CONTACTO EN CHAT: ${clientHeader}`,
     `EQUIPOS ASOCIADOS:\n${eqText}`,
+    followUpContext || '',
     historyLines.length > 0 ? `HISTORIAL RECIENTE DE LA CONVERSACIÓN:\n${historyLines.join('\n')}` : '',
     `ÚLTIMO MENSAJE DEL CLIENTE:\n"${latestMessage}"`,
   ]

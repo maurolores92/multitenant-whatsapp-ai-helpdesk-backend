@@ -25,6 +25,8 @@ import { TICKET_ESCALATION_PROTOCOL } from './ticket-escalation.protocol';
 import { resolveTenantAgent } from '../agents/agents.helper';
 import { hasConversationMemory } from '../agents/conversation-memory.policy';
 import { usesTechnicalSupportTools } from './technical-support-tools.policy';
+import { canSendAiReply } from './ai-reply.policy';
+import { buildFollowUpContext, findFollowUpTickets } from './ticket-follow-up.context';
 import { ModuleHandoffService } from './module-handoff.service';
 import { buildModuleConversationContext, generateModuleAiReply } from './module-ai.helper';
 import { EscalationPayloadData } from './ai-escalation.types';
@@ -125,19 +127,20 @@ export class AiSupportService implements OnModuleDestroy {
       this.pendingReplies.delete(conversationId);
 
       try {
+        // El estado se consulta al final: un operador puede tomar el chat mientras la IA prepara la respuesta
+        const prepared = await readyPromise;
+        if (!prepared) return;
+
         const conv = await this.prisma.conversation.findUnique({
           where: { id: conversationId },
           select: { status: true },
         });
-        if (!conv || conv.status !== ConversationStatus.BOT_HANDLING) {
+        if (!canSendAiReply(conv?.status)) {
           this.logger.log(
             `Conversación ${conversationId} ya pasó a estado ${conv?.status}; se omite envío automático IA.`,
           );
           return;
         }
-
-        const prepared = await readyPromise;
-        if (!prepared) return;
 
         await this.dispatchPreparedReply(prepared);
       } catch (err: any) {
@@ -400,6 +403,7 @@ export class AiSupportService implements OnModuleDestroy {
           latestMessage,
           ...customerHistoryTexts,
         ]);
+        const followUpTickets = await findFollowUpTickets(this.prisma, tenant.id, customer.id);
         const uniquePreMatch = prematched.length === 1 ? prematched[0] : undefined;
 
         const systemInstructions = `${buildTenantAiSystemInstructions(tenant, { latestMessage })}\n\n${TICKET_ESCALATION_PROTOCOL}`;
@@ -420,6 +424,7 @@ export class AiSupportService implements OnModuleDestroy {
             customerName: m.customer?.name || null,
             activeTickets: m.activeTickets,
           })),
+          followUpContext: buildFollowUpContext(followUpTickets),
           recentMessages,
           latestMessage,
         });

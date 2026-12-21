@@ -18,6 +18,7 @@ import {
   MessageDeliveryStatus,
   SenderType,
 } from '@prisma/client';
+import { shouldAiAnswer } from '../ai/ai-reply.policy';
 import { resolveTenantAgent } from '../agents/agents.helper';
 import { canAccessArea, resolveRecordArea, resolveUserAreas } from '../auth/area-access.helper';
 import { ConversationQueryService } from './services/conversation-query.service';
@@ -166,6 +167,19 @@ export class ChatService {
       });
     }
 
+    // Un operador tomó el chat y la IA no contesta: se le avisa a él que el cliente respondió
+    if (area === AgentArea.TECHNICAL_SERVICE && conversation.status === ConversationStatus.AGENT_HANDLING) {
+      await this.notificationsService.notify({
+        tenantId,
+        type: 'chat.customer_reply',
+        ...(conversation.assignedUserId ? { userId: conversation.assignedUserId } : {}),
+        area,
+        title: `Respondió ${customer.name}`,
+        body: text,
+        link: `/chat/${conversation.id}`,
+      });
+    }
+
     // 7a. Contadores: la IA no conversa; solo se registra la respuesta (y el mensaje final del mes)
     if (resolvedAgent?.area === AgentArea.ACCOUNTING) {
       void this.accountingReply
@@ -174,8 +188,14 @@ export class ChatService {
       return { customer, conversation, message };
     }
 
-    // 7. Si la conversación está en manos del Bot IA, programar triaje/respuesta sin bloquear el webhook de Meta
-    if (conversation.status === ConversationStatus.BOT_HANDLING) {
+    // 7. Salvo que un operador haya tomado el chat, programar la respuesta de la IA sin bloquear el webhook de Meta
+    const aiAnswers = shouldAiAnswer({
+      status: conversation.status,
+      area,
+      aiEnabled: resolvedAgent?.aiEnabled ?? false,
+      isVip: vipHandoff.isVip,
+    });
+    if (aiAnswers) {
       this.logger.log(`Programando respuesta IA en paralelo para conversación ${conversation.id}...`);
       void this.aiSupportService
         .scheduleCustomerMessage({

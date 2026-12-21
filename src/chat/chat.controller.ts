@@ -10,6 +10,7 @@ import {
 } from '@nestjs/common';
 import { ChatService } from './chat.service';
 import { ConversationQueryService } from './services/conversation-query.service';
+import { SupportGreetingService } from './services/support-greeting.service';
 import { SendChatMessageDto } from './dto/send-chat-message.dto';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { PermissionsGuard } from '../auth/guards/permissions.guard';
@@ -25,6 +26,7 @@ export class ChatController {
   constructor(
     private readonly chatService: ChatService,
     private readonly conversationQuery: ConversationQueryService,
+    private readonly supportGreeting: SupportGreetingService,
   ) {}
 
   /**
@@ -80,6 +82,24 @@ export class ChatController {
       userId,
       areas,
       text: dto.content,
+    });
+  }
+
+  /**
+   * Saludar al cliente con la plantilla aprobada (Soporte Técnico, fuera de la ventana de 24 h)
+   */
+  @Post('conversations/:id/greeting')
+  async sendGreeting(
+    @CurrentTenant() tenantId: string,
+    @CurrentUser('id') userId: string,
+    @ChatAreas(PERMISSIONS.SEND_CHAT_MESSAGE) areas: AgentArea[],
+    @Param('id') conversationId: string,
+  ) {
+    return this.supportGreeting.send({
+      tenantId,
+      conversationId,
+      userId,
+      areas,
     });
   }
 

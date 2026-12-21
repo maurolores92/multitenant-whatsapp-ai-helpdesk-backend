@@ -8,6 +8,7 @@ import { AccountingOutreachModule } from '../accounting-outreach/accounting-outr
 import { VipContactsModule } from '../vip-contacts/vip-contacts.module';
 import { InboundCustomerResolver } from './services/inbound-customer.resolver';
 import { MessageDeliveryStatusService } from './services/message-delivery-status.service';
+import { SupportGreetingService } from './services/support-greeting.service';
 
 @Module({
   imports: [
@@ -17,7 +18,7 @@ import { MessageDeliveryStatusService } from './services/message-delivery-status
     VipContactsModule,
   ],
   controllers: [ChatController],
-  providers: [ChatService, ConversationQueryService, InboundCustomerResolver, MessageDeliveryStatusService],
+  providers: [ChatService, ConversationQueryService, InboundCustomerResolver, MessageDeliveryStatusService, SupportGreetingService],
   exports: [ChatService, MessageDeliveryStatusService],
 })
 export class ChatModule {}
