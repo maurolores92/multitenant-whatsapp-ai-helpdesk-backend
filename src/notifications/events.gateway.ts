@@ -7,18 +7,19 @@ import {
 import { Server, Socket } from 'socket.io';
 import { Logger } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
-import { ConfigService } from '@nestjs/config';
 import { AgentArea } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { resolveUserAreas } from '../auth/area-access.helper';
 import { getPrimaryTenant } from '../auth/permissions.helper';
+import { resolveJwtSecret } from '../auth/jwt-secret';
+import { corsOrigin } from '../config/cors-origin';
 
 /** Sala de un módulo dentro de una empresa: solo la reciben los usuarios con acceso a esa área. */
 const areaRoom = (tenantId: string, area: AgentArea) => `tenant_${tenantId}_area_${area}`;
 
 @WebSocketGateway({
   cors: {
-    origin: '*',
+    origin: corsOrigin,
     credentials: true,
   },
   transports: ['polling', 'websocket'],
@@ -31,7 +32,6 @@ export class EventsGateway implements OnGatewayConnection, OnGatewayDisconnect {
 
   constructor(
     private readonly jwtService: JwtService,
-    private readonly configService: ConfigService,
     private readonly prisma: PrismaService,
   ) {}
 
@@ -55,11 +55,9 @@ export class EventsGateway implements OnGatewayConnection, OnGatewayDisconnect {
       // 2. Intentar validar JWT si se proporcionó un token real
       if (token && token !== 'demo-token' && token !== 'demo-jwt-token') {
         try {
-          const secret = this.configService.get<string>(
-            'JWT_SECRET',
-            'super-secret-jwt-key-change-in-production',
-          );
-          const payload = this.jwtService.verify(token, { secret });
+          const payload = this.jwtService.verify(token, {
+            secret: resolveJwtSecret(),
+          });
           user = await this.prisma.user.findUnique({
             where: { id: payload.sub },
             include: { tenant: true },

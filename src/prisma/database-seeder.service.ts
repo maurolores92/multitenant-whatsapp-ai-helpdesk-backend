@@ -98,7 +98,8 @@ export class DatabaseSeederService implements OnApplicationBootstrap {
    * 2. Empresa Inicial (Tenant) y Usuarios con Roles
    */
   async seedDefaultTenantAndUsers() {
-    // Contraseña por defecto para desarrollo: 'password123'
+    // Los usuarios base usan una contraseña pública: solo se crean fuera de producción
+    const canCreateBaseUsers = process.env.NODE_ENV !== 'production';
     const salt = await bcrypt.genSalt(10);
     const defaultHashedPassword = await bcrypt.hash('password123', salt);
 
@@ -119,7 +120,9 @@ export class DatabaseSeederService implements OnApplicationBootstrap {
       where: { role: Role.SUPER_ADMIN },
     });
 
-    if (!superAdmin) {
+    if (!superAdmin && !canCreateBaseUsers) {
+      this.logger.warn('No hay ningún Superadmin. En producción no se crean usuarios por defecto.');
+    } else if (!superAdmin) {
       superAdmin = await this.prisma.user.create({
         data: {
           name: 'Super Administrador',
@@ -201,7 +204,7 @@ export class DatabaseSeederService implements OnApplicationBootstrap {
           },
         });
         this.logger.log(`✔ Usuario Admin actualizado a: ${companyAdmin.email}`);
-      } else {
+      } else if (canCreateBaseUsers) {
         companyAdmin = await this.prisma.user.create({
           data: {
             tenantId: tenant.id,

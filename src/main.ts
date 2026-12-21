@@ -2,11 +2,16 @@ import { NestFactory } from '@nestjs/core';
 import { ValidationPipe } from '@nestjs/common';
 import type { NestExpressApplication } from '@nestjs/platform-express';
 import { AppModule } from './app.module';
+import { resolveJwtSecret } from './auth/jwt-secret';
+import { corsOrigin } from './config/cors-origin';
 import { createSecurityHttpMiddleware } from './security/security-http.middleware';
 import { SecurityAccessLogService } from './security/services/security-access-log.service';
 import { SecurityIpBlockService } from './security/services/security-ip-block.service';
 
 async function bootstrap() {
+  // Corta el arranque en producción si las sesiones se firmarían con una clave pública
+  resolveJwtSecret();
+
   // rawBody: el webhook de Meta verifica su firma sobre el cuerpo crudo (X-Hub-Signature-256)
   const app = await NestFactory.create<NestExpressApplication>(AppModule, {
     rawBody: true,
@@ -24,7 +29,7 @@ async function bootstrap() {
   );
 
   app.enableCors({
-    origin: true,
+    origin: corsOrigin,
     methods: 'GET,HEAD,PUT,PATCH,POST,DELETE',
     credentials: true,
   });

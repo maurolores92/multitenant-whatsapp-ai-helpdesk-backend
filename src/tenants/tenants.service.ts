@@ -1,6 +1,14 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
+import { Prisma } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { resolveEffectivePermissions } from '../auth/permissions.helper';
+
+/** Credenciales de la empresa: nunca salen por la API. */
+const TENANT_SECRET_FIELDS = {
+  whatsappAccessToken: true,
+  geminiApiKey: true,
+  whatsappQr: true,
+} satisfies Prisma.TenantOmit;
 
 @Injectable()
 export class TenantsService {
@@ -12,6 +20,7 @@ export class TenantsService {
   async findAll() {
     const tenants = await this.prisma.tenant.findMany({
       orderBy: { createdAt: 'asc' },
+      omit: TENANT_SECRET_FIELDS,
       include: {
         _count: {
           select: {
@@ -54,6 +63,7 @@ export class TenantsService {
   async findOne(id: string) {
     const tenant = await this.prisma.tenant.findUnique({
       where: { id },
+      omit: TENANT_SECRET_FIELDS,
       include: {
         _count: {
           select: {

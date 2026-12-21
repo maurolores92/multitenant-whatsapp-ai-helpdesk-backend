@@ -7,6 +7,8 @@ import { AuthController } from './auth.controller';
 import { JwtStrategy } from './strategies/jwt.strategy';
 import { JwtAuthGuard } from './guards/jwt-auth.guard';
 import { PermissionsGuard } from './guards/permissions.guard';
+import { LoginThrottleService } from './services/login-throttle.service';
+import { resolveJwtSecret } from './jwt-secret';
 
 @Module({
   imports: [
@@ -15,7 +17,7 @@ import { PermissionsGuard } from './guards/permissions.guard';
       imports: [ConfigModule],
       inject: [ConfigService],
       useFactory: (config: ConfigService) => ({
-        secret: config.get<string>('JWT_SECRET', 'super-secret-jwt-key-change-in-production'),
+        secret: resolveJwtSecret(),
         signOptions: {
           expiresIn: config.get<string>('JWT_EXPIRES_IN', '7d') as any,
         },
@@ -23,7 +25,7 @@ import { PermissionsGuard } from './guards/permissions.guard';
     }),
   ],
   controllers: [AuthController],
-  providers: [AuthService, JwtStrategy, JwtAuthGuard, PermissionsGuard],
+  providers: [AuthService, LoginThrottleService, JwtStrategy, JwtAuthGuard, PermissionsGuard],
   exports: [AuthService, JwtStrategy, JwtAuthGuard, PermissionsGuard, PassportModule, JwtModule],
 })
 export class AuthModule {}

@@ -9,6 +9,11 @@ import { createPostgresAdapter } from '../src/prisma/postgres-adapter';
 const prisma = new PrismaClient({ adapter: createPostgresAdapter() });
 
 async function main() {
+  // Este seeder crea usuarios con contraseña pública y BORRA todos los demás usuarios
+  if (process.env.NODE_ENV === 'production') {
+    throw new Error('El seeder de desarrollo no se puede ejecutar en producción.');
+  }
+
   console.log('--- Iniciando Seeder Completo ---');
 
   // 1. Crear o actualizar permisos
