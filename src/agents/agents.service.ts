@@ -190,6 +190,16 @@ export class AgentsService {
     return updated;
   }
 
+  /** Phone Number IDs asignados a las demás líneas (son únicos en todo el sistema). */
+  async getPhoneNumberIdsOfOtherLines(agentId: string): Promise<string[]> {
+    const lines = await this.prisma.whatsAppAgent.findMany({
+      where: { id: { not: agentId }, whatsappPhoneNumberId: { not: null } },
+      select: { whatsappPhoneNumberId: true },
+    });
+
+    return lines.flatMap((line) => line.whatsappPhoneNumberId ?? []);
+  }
+
   async updateWhatsAppConfig(
     tenantId: string,
     agentId: string,

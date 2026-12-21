@@ -6,6 +6,7 @@ import {
 import { HttpService } from '@nestjs/axios';
 import { ConfigService } from '@nestjs/config';
 import { firstValueFrom } from 'rxjs';
+import { resolveCoexistencePhone } from './coexistence-phone.resolver';
 
 export interface EmbeddedSignupConfigResponse {
   appId: string;
@@ -16,15 +17,15 @@ export interface EmbeddedSignupConfigResponse {
 
 export interface EmbeddedSignupOnboardingResult {
   accessToken: string;
-  wabaId: string | null;
-  phoneNumberId: string | null;
+  wabaId: string;
+  phoneNumberId: string;
   displayPhoneNumber: string | null;
   webhookSubscribed: boolean;
 }
 
 /**
  * Orquesta el flujo servidor-a-servidor de Meta Embedded Signup (Coexistencia):
- * canjea el `code` OAuth por un token de acceso, resuelve el Phone Number ID / número visible
+ * canjea el `code` OAuth por un token de acceso, confirma qué número quedó vinculado al celular
  * y suscribe la app a los webhooks de la WABA recién vinculada.
  */
 @Injectable()
@@ -53,6 +54,7 @@ export class MetaEmbeddedSignupService {
     code: string;
     wabaId?: string;
     phoneNumberId?: string;
+    excludedPhoneNumberIds?: string[];
     redirectUri?: string;
     redirectUriCandidates?: string[];
   }): Promise<EmbeddedSignupOnboardingResult> {
@@ -85,73 +87,65 @@ export class MetaEmbeddedSignupService {
       redirectUriCandidates: params.redirectUriCandidates,
     });
 
-    let wabaId = params.wabaId?.trim() || null;
-    if (!wabaId) {
-      const debugInfo = await this.inspectTokenWaba(
-        graphUrl,
-        apiVersion,
-        appId,
-        appSecret,
-        accessToken,
-      );
-      wabaId = debugInfo.wabaId;
-
-      if (!wabaId) {
-        wabaId = await this.resolveWabaFromBusinesses(
-          graphUrl,
-          apiVersion,
-          accessToken,
-        );
-      }
-
-      if (!wabaId) {
-        const scopesLabel = debugInfo.scopes.length
-          ? debugInfo.scopes.join(', ')
-          : 'ninguno';
-        throw new BadRequestException(
-          `Meta autorizó el acceso, pero no devolvió ninguna cuenta de WhatsApp (WABA). Permisos otorgados: [${scopesLabel}]. Verificá que el config_id tenga Variación = "Registro insertado de WhatsApp" y hayas seleccionado una cuenta de WhatsApp en la ventana.`,
-        );
-      }
-    }
-
-    let phoneNumberId = params.phoneNumberId?.trim() || null;
-    let displayPhoneNumber: string | null = null;
-
-    if (wabaId && !phoneNumberId) {
-      const firstPhone = await this.fetchFirstWabaPhone(
-        graphUrl,
-        apiVersion,
-        wabaId,
-        accessToken,
-      );
-      phoneNumberId = firstPhone?.id ?? null;
-      displayPhoneNumber = firstPhone?.displayPhoneNumber ?? null;
-    } else if (phoneNumberId) {
-      displayPhoneNumber = await this.fetchDisplayPhoneNumber(
-        graphUrl,
-        apiVersion,
-        phoneNumberId,
-        accessToken,
-      );
-    }
-
-    if (!phoneNumberId) {
-      throw new BadRequestException(
-        `Se detectó la cuenta WABA ${wabaId}, pero Meta devolvió 0 números de teléfono en ella. Verificá haber completado el escaneo QR o selección del número dentro de la ventana de WhatsApp.`,
-      );
-    }
-
-    const webhookSubscribed = wabaId
-      ? await this.subscribeWabaWebhooks(graphUrl, apiVersion, wabaId, accessToken)
-      : false;
-
-    return {
+    const wabaIds = await this.resolveWabaIds({
+      graphUrl,
+      apiVersion,
+      appId,
+      appSecret,
       accessToken,
-      wabaId,
-      phoneNumberId,
-      displayPhoneNumber,
-      webhookSubscribed,
-    };
+      wabaId: params.wabaId?.trim(),
+    });
+    const phone = await resolveCoexistencePhone(this.httpService, {
+      baseUrl: `${graphUrl}/${apiVersion}`,
+      accessToken,
+      wabaIds,
+      phoneNumberId: params.phoneNumberId?.trim(),
+      excludedPhoneNumberIds: params.excludedPhoneNumberIds,
+    });
+
+    const webhookSubscribed = await this.subscribeWabaWebhooks(
+      graphUrl,
+      apiVersion,
+      phone.wabaId,
+      accessToken,
+    );
+
+    return { accessToken, ...phone, webhookSubscribed };
+  }
+
+  /** Cuentas de WhatsApp a revisar: la que informó la ventana de Meta o, si no, las que autoriza el token. */
+  private async resolveWabaIds(params: {
+    graphUrl: string;
+    apiVersion: string;
+    appId: string;
+    appSecret: string;
+    accessToken: string;
+    wabaId?: string;
+  }): Promise<string[]> {
+    const { graphUrl, apiVersion, appId, appSecret, accessToken, wabaId } =
+      params;
+    if (wabaId) return [wabaId];
+
+    const debugInfo = await this.inspectTokenWabas(
+      graphUrl,
+      apiVersion,
+      appId,
+      appSecret,
+      accessToken,
+    );
+    if (debugInfo.wabaIds.length > 0) return debugInfo.wabaIds;
+
+    const businessWabaId = await this.resolveWabaFromBusinesses(
+      graphUrl,
+      apiVersion,
+      accessToken,
+    );
+    if (businessWabaId) return [businessWabaId];
+
+    const scopesLabel = debugInfo.scopes.join(', ') || 'ninguno';
+    throw new BadRequestException(
+      `Meta autorizó el acceso, pero no devolvió ninguna cuenta de WhatsApp (WABA). Permisos otorgados: [${scopesLabel}]. Verificá que el config_id tenga Variación = "Registro insertado de WhatsApp" y hayas completado el escaneo del QR en la ventana.`,
+    );
   }
 
   private async exchangeCodeForToken(params: {
@@ -241,13 +235,13 @@ export class MetaEmbeddedSignupService {
     );
   }
 
-  private async inspectTokenWaba(
+  private async inspectTokenWabas(
     graphUrl: string,
     apiVersion: string,
     appId: string,
     appSecret: string,
     accessToken: string,
-  ): Promise<{ wabaId: string | null; scopes: string[] }> {
+  ): Promise<{ wabaIds: string[]; scopes: string[] }> {
     try {
       const response = await firstValueFrom(
         this.httpService.get(`${graphUrl}/${apiVersion}/debug_token`, {
@@ -265,27 +259,31 @@ export class MetaEmbeddedSignupService {
         ? tokenData.scopes.map(String)
         : granularScopes.map((s: any) => String(s?.scope)).filter(Boolean);
 
-      const waScope = granularScopes.find(
-        (s: any) =>
-          s?.scope === 'whatsapp_business_management' ||
-          s?.scope === 'whatsapp_business_messaging',
+      const wabaIds: string[] = Array.from(
+        new Set(
+          granularScopes
+            .filter(
+              (s: any) =>
+                s?.scope === 'whatsapp_business_management' ||
+                s?.scope === 'whatsapp_business_messaging',
+            )
+            .flatMap((s: any) => (Array.isArray(s.target_ids) ? s.target_ids : []))
+            .map(String),
+        ),
       );
-      const targetId = Array.isArray(waScope?.target_ids)
-        ? waScope.target_ids[0]
-        : null;
 
       this.logger.log(
-        `[Meta Onboarding] debug_token scopes=[${allScopes.join(',')}] wabaId=${targetId ?? 'null'}`,
+        `[Meta Onboarding] debug_token scopes=[${allScopes.join(',')}] wabaIds=[${wabaIds.join(',')}]`,
       );
       return {
-        wabaId: targetId ? String(targetId) : null,
+        wabaIds,
         scopes: allScopes,
       };
     } catch (error: any) {
       this.logger.warn(
         `No se pudo resolver WABA ID desde debug_token: ${error?.response?.data?.error?.message || error?.message}`,
       );
-      return { wabaId: null, scopes: [] };
+      return { wabaIds: [], scopes: [] };
     }
   }
 
@@ -334,60 +332,6 @@ export class MetaEmbeddedSignupService {
     } catch (error: any) {
       this.logger.warn(
         `No se pudieron consultar negocios en /me/businesses: ${error?.response?.data?.error?.message || error?.message}`,
-      );
-      return null;
-    }
-  }
-
-  private async fetchFirstWabaPhone(
-    graphUrl: string,
-    apiVersion: string,
-    wabaId: string,
-    accessToken: string,
-  ): Promise<{ id: string; displayPhoneNumber: string | null } | null> {
-    try {
-      const response = await firstValueFrom(
-        this.httpService.get(`${graphUrl}/${apiVersion}/${wabaId}/phone_numbers`, {
-          headers: { Authorization: `Bearer ${accessToken}` },
-        }),
-      );
-      const first = Array.isArray(response.data?.data)
-        ? response.data.data[0]
-        : null;
-      if (!first?.id) return null;
-      return {
-        id: String(first.id),
-        displayPhoneNumber: first.display_phone_number
-          ? String(first.display_phone_number)
-          : null,
-      };
-    } catch (error: any) {
-      this.logger.warn(
-        `No se pudieron consultar los números de la WABA ${wabaId}: ${error?.response?.data?.error?.message || error?.message}`,
-      );
-      return null;
-    }
-  }
-
-  private async fetchDisplayPhoneNumber(
-    graphUrl: string,
-    apiVersion: string,
-    phoneNumberId: string,
-    accessToken: string,
-  ): Promise<string | null> {
-    try {
-      const response = await firstValueFrom(
-        this.httpService.get(`${graphUrl}/${apiVersion}/${phoneNumberId}`, {
-          params: { fields: 'display_phone_number,verified_name' },
-          headers: { Authorization: `Bearer ${accessToken}` },
-        }),
-      );
-      return response.data?.display_phone_number
-        ? String(response.data.display_phone_number)
-        : null;
-    } catch (error: any) {
-      this.logger.warn(
-        `No se pudo leer display_phone_number de ${phoneNumberId}: ${error?.response?.data?.error?.message || error?.message}`,
       );
       return null;
     }

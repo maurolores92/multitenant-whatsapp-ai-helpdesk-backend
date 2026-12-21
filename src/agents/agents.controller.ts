@@ -176,6 +176,8 @@ export class AgentsController {
       code: dto.code,
       wabaId: dto.wabaId,
       phoneNumberId: dto.phoneNumberId,
+      excludedPhoneNumberIds:
+        await this.agentsService.getPhoneNumberIdsOfOtherLines(agentId),
       redirectUri: dto.redirectUri,
       redirectUriCandidates: dto.redirectUriCandidates,
     });
@@ -184,8 +186,8 @@ export class AgentsController {
       targetTenantId,
       agentId,
       {
-        whatsappPhoneNumberId: onboarding.phoneNumberId ?? undefined,
-        whatsappWabaId: onboarding.wabaId ?? undefined,
+        whatsappPhoneNumberId: onboarding.phoneNumberId,
+        whatsappWabaId: onboarding.wabaId,
         whatsappAccessToken: onboarding.accessToken,
         whatsappPhone:
           onboarding.displayPhoneNumber || dto.whatsappPhone || undefined,

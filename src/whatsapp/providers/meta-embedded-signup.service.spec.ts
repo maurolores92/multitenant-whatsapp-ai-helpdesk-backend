@@ -4,6 +4,12 @@ import { ConfigService } from '@nestjs/config';
 import { of, throwError } from 'rxjs';
 import { MetaEmbeddedSignupService } from './meta-embedded-signup.service';
 
+/** Respuesta de Meta para un número activo en la app WhatsApp Business del celular. */
+const linkedPhone = (displayPhoneNumber: string) =>
+  of({
+    data: { is_on_biz_app: true, display_phone_number: displayPhoneNumber },
+  });
+
 describe('MetaEmbeddedSignupService', () => {
   const buildService = (envOverrides: Record<string, string> = {}) => {
     const env: Record<string, string> = {
@@ -60,9 +66,9 @@ describe('MetaEmbeddedSignupService', () => {
     httpService.post
       .mockReturnValueOnce(of({ data: { access_token: 'EAA-TOKEN-123' } }))
       .mockReturnValueOnce(of({ data: { success: true } }));
-    httpService.get.mockReturnValueOnce(
-      of({ data: { display_phone_number: '+54 9 223 555-0199' } }),
-    );
+    httpService.get
+      .mockReturnValueOnce(of({ data: { data: [{ id: 'phone-888' }] } }))
+      .mockReturnValueOnce(linkedPhone('+54 9 223 555-0199'));
 
     const result = await service.completeOnboarding({
       code: 'oauth-code-xyz',
@@ -97,15 +103,9 @@ describe('MetaEmbeddedSignupService', () => {
     httpService.post
       .mockReturnValueOnce(of({ data: { access_token: 'EAA-TOKEN-123' } }))
       .mockReturnValueOnce(of({ data: { success: true } }));
-    httpService.get.mockReturnValueOnce(
-      of({
-        data: {
-          data: [
-            { id: 'phone-auto-1', display_phone_number: '+54 9 223 444-0000' },
-          ],
-        },
-      }),
-    );
+    httpService.get
+      .mockReturnValueOnce(of({ data: { data: [{ id: 'phone-auto-1' }] } }))
+      .mockReturnValueOnce(linkedPhone('+54 9 223 444-0000'));
 
     const result = await service.completeOnboarding({
       code: 'oauth-code-xyz',
@@ -136,9 +136,9 @@ describe('MetaEmbeddedSignupService', () => {
       .mockReturnValueOnce(throwError(() => redirectMismatchError))
       .mockReturnValueOnce(of({ data: { access_token: 'EAA-TOKEN-RETRY' } }))
       .mockReturnValueOnce(of({ data: { success: true } }));
-    httpService.get.mockReturnValueOnce(
-      of({ data: { display_phone_number: '+54 9 223 555-0199' } }),
-    );
+    httpService.get
+      .mockReturnValueOnce(of({ data: { data: [{ id: 'phone-888' }] } }))
+      .mockReturnValueOnce(linkedPhone('+54 9 223 555-0199'));
 
     const result = await service.completeOnboarding({
       code: 'oauth-code-xyz',
@@ -192,7 +192,8 @@ describe('MetaEmbeddedSignupService', () => {
             ],
           },
         }),
-      );
+      )
+      .mockReturnValueOnce(linkedPhone('+54 9 223 777-8888'));
 
     const result = await service.completeOnboarding({
       code: 'oauth-direct-code',
@@ -242,7 +243,8 @@ describe('MetaEmbeddedSignupService', () => {
             ],
           },
         }),
-      );
+      )
+      .mockReturnValueOnce(linkedPhone('+54 9 223 111-2222'));
 
     const result = await service.completeOnboarding({
       code: 'oauth-biz-code',
@@ -256,5 +258,28 @@ describe('MetaEmbeddedSignupService', () => {
       displayPhoneNumber: '+54 9 223 111-2222',
       webhookSubscribed: true,
     });
+  });
+
+  it('no vincula ni suscribe un número que no está en el celular (ej. el de prueba de Meta)', async () => {
+    const { service, httpService } = buildService();
+
+    httpService.post.mockReturnValueOnce(
+      of({ data: { access_token: 'EAA-TOKEN-123' } }),
+    );
+    httpService.get
+      .mockReturnValueOnce(of({ data: { data: [{ id: 'phone-test' }] } }))
+      .mockReturnValueOnce(
+        of({
+          data: {
+            is_on_biz_app: false,
+            display_phone_number: '+1 555-172-2494',
+          },
+        }),
+      );
+
+    await expect(
+      service.completeOnboarding({ code: 'code', wabaId: 'waba-999' }),
+    ).rejects.toThrow('No se completó la vinculación por QR');
+    expect(httpService.post).toHaveBeenCalledTimes(1);
   });
 });
