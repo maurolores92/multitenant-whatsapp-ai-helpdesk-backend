@@ -18,7 +18,6 @@ import { EmbeddedSignupDto } from './dto/embedded-signup.dto';
 import { MetaEmbeddedSignupService } from '../whatsapp/providers/meta-embedded-signup.service';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { PermissionsGuard } from '../auth/guards/permissions.guard';
-import { RequirePermissions } from '../auth/decorators/require-permissions.decorator';
 import { CurrentUser } from '../auth/decorators/current-user.decorator';
 import { CurrentTenant } from '../auth/decorators/current-tenant.decorator';
 import { PERMISSIONS } from '../auth/constants/permissions.constant';
@@ -35,9 +34,9 @@ export class AgentsController {
     private readonly configAccess: AgentConfigAccessService,
   ) {}
 
-  @RequirePermissions(PERMISSIONS.MANAGE_WHATSAPP_CONFIG)
   @Get('whatsapp/embedded-signup-config')
-  getEmbeddedSignupConfig() {
+  getEmbeddedSignupConfig(@CurrentUser() user: any) {
+    this.configAccess.assertCanUseWhatsAppConfig(user);
     return this.metaEmbeddedSignup.getPublicConfig();
   }
 
@@ -67,29 +66,14 @@ export class AgentsController {
       );
     }
 
-    // Operadores que configuran WhatsApp: sus líneas con los datos de la línea (token enmascarado)
-    if (
-      !hasFullAreaAccess(user.role) &&
-      this.configAccess.canConfigureOwnLines(user)
-    ) {
-      return this.configAccess.listConfigurableLines(
-        targetTenantId,
-        user.areas ?? [],
-      );
-    }
-
-    // Operadores: solo las líneas de sus módulos, sin datos de configuración
+    // Operadores: sus líneas (con datos de configuración solo en módulos donde tienen permiso de WhatsApp)
     if (!hasFullAreaAccess(user.role)) {
-      return this.agentsService.listAgentLines(
-        targetTenantId,
-        user.areas ?? [],
-      );
+      return this.configAccess.listLinesForOperator(targetTenantId, user);
     }
 
     return this.agentsService.listAgents(targetTenantId);
   }
 
-  @RequirePermissions(PERMISSIONS.MANAGE_WHATSAPP_CONFIG)
   @Post()
   async create(
     @CurrentTenant() currentTenantId: string,
@@ -105,7 +89,6 @@ export class AgentsController {
     return this.agentsService.createAgent(targetTenantId, dto, user.id);
   }
 
-  @RequirePermissions(PERMISSIONS.MANAGE_WHATSAPP_CONFIG)
   @Patch(':agentId')
   async update(
     @CurrentTenant() currentTenantId: string,
@@ -127,7 +110,6 @@ export class AgentsController {
     );
   }
 
-  @RequirePermissions(PERMISSIONS.MANAGE_WHATSAPP_CONFIG)
   @Patch(':agentId/whatsapp-config')
   async updateWhatsAppConfig(
     @CurrentTenant() currentTenantId: string,
@@ -153,7 +135,6 @@ export class AgentsController {
     );
   }
 
-  @RequirePermissions(PERMISSIONS.MANAGE_WHATSAPP_CONFIG)
   @Post(':agentId/whatsapp-embedded-signup')
   async completeEmbeddedSignup(
     @CurrentTenant() currentTenantId: string,
@@ -201,7 +182,6 @@ export class AgentsController {
     };
   }
 
-  @RequirePermissions(PERMISSIONS.MANAGE_WHATSAPP_CONFIG)
   @Delete(':agentId')
   async remove(
     @CurrentTenant() currentTenantId: string,

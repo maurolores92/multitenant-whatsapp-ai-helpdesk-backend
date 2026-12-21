@@ -8,23 +8,30 @@ import {
   UseGuards,
   ForbiddenException,
 } from '@nestjs/common';
-import { Role } from '@prisma/client';
+import { AgentArea, Role } from '@prisma/client';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
+import { PermissionsGuard } from '../auth/guards/permissions.guard';
+import { AreaGuard } from '../auth/guards/area.guard';
+import { RequireArea } from '../auth/decorators/require-area.decorator';
+import { RequirePermissions } from '../auth/decorators/require-permissions.decorator';
+import { PERMISSIONS } from '../auth/constants/permissions.constant';
 import { CurrentUser } from '../auth/decorators/current-user.decorator';
 import { ErpSyncService } from './erp-sync.service';
 import { UpdateErpConfigDto } from './dto/update-erp-config.dto';
 
 @Controller('tenants/:tenantId/erp-sync')
-@UseGuards(JwtAuthGuard)
+@UseGuards(JwtAuthGuard, PermissionsGuard, AreaGuard)
+@RequireArea(AgentArea.TECHNICAL_SERVICE)
+@RequirePermissions(PERMISSIONS.MANAGE_ERP_SYNC)
 export class ErpSyncController {
   constructor(private readonly erpSyncService: ErpSyncService) {}
 
   private assertCanAccessTenant(user: any, tenantId: string) {
     if (user.role === Role.SUPER_ADMIN) return;
-    if (user.role === Role.ADMIN && user.tenantId === tenantId) return;
+    if (user.tenantId === tenantId) return;
 
     throw new ForbiddenException(
-      'Solo un Superadministrador o Administrador de la compañía puede gestionar la conexión con HelpCopies ERP',
+      'No tenés permisos para gestionar la conexión con HelpCopies ERP de otra compañía',
     );
   }
 

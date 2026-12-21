@@ -13,6 +13,7 @@ import { UpdateUserDto } from './dto/update-user.dto';
 import { ChangePasswordDto } from './dto/change-password.dto';
 import { Role } from '@prisma/client';
 import {
+  ACCOUNTING_BUNDLE,
   PERMISSION_DEFINITIONS,
   ROLE_DEFAULT_PERMISSIONS,
   TECHNICAL_SERVICE_BUNDLE,
@@ -44,6 +45,7 @@ export class UsersService {
       roleDefaults: ROLE_DEFAULT_PERMISSIONS,
       bundles: {
         TECHNICAL_SERVICE: TECHNICAL_SERVICE_BUNDLE,
+        ACCOUNTING: ACCOUNTING_BUNDLE,
       },
       areas: ASSIGNABLE_AREAS,
     };

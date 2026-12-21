@@ -93,24 +93,30 @@ export class ErpSyncService implements OnModuleInit, OnModuleDestroy {
   }
 
   private async runMonthlyAutoSyncIfDue() {
-    const now = new Date();
+    try {
+      const now = new Date();
 
-    const integrations = await this.prisma.erpIntegration.findMany({
-      where: { isActive: true, autoSyncMonthly: true, baseUrl: { not: null } },
-    });
+      const integrations = await this.prisma.erpIntegration.findMany({
+        where: { isActive: true, autoSyncMonthly: true, baseUrl: { not: null } },
+      });
 
-    for (const integration of integrations) {
-      const syncedSameMonth =
-        integration.lastSyncAt &&
-        integration.lastSyncAt.getFullYear() === now.getFullYear() &&
-        integration.lastSyncAt.getMonth() === now.getMonth();
+      for (const integration of integrations) {
+        const syncedSameMonth =
+          integration.lastSyncAt &&
+          integration.lastSyncAt.getFullYear() === now.getFullYear() &&
+          integration.lastSyncAt.getMonth() === now.getMonth();
 
-      if (!syncedSameMonth && !this.runningTenants.has(integration.tenantId)) {
-        this.logger.log(`[ETL Mensual] Ejecutando sincronización mensual (1 vez al mes) para tenant ${integration.tenantId}`);
-        await this.syncTenantFromErp(integration.tenantId).catch((err) => {
-          this.logger.error(`[ETL Mensual] Falló tenant ${integration.tenantId}: ${err.message}`);
-        });
+        if (!syncedSameMonth && !this.runningTenants.has(integration.tenantId)) {
+          this.logger.log(`[ETL Mensual] Ejecutando sincronización mensual (1 vez al mes) para tenant ${integration.tenantId}`);
+          await this.syncTenantFromErp(integration.tenantId).catch((err) => {
+            this.logger.error(`[ETL Mensual] Falló tenant ${integration.tenantId}: ${err.message}`);
+          });
+        }
       }
+    } catch (error: any) {
+      this.logger.error(
+        `[ETL Mensual] Error al verificar la sincronización mensual: ${this.extractErpErrorMessage(error)}`,
+      );
     }
   }
 

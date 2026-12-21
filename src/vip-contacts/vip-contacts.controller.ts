@@ -8,9 +8,11 @@ import {
   Post,
   UseGuards,
 } from '@nestjs/common';
+import { AgentArea } from '@prisma/client';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { PermissionsGuard } from '../auth/guards/permissions.guard';
-import { SuperAdminGuard } from '../auth/guards/super-admin.guard';
+import { AreaGuard } from '../auth/guards/area.guard';
+import { RequireArea } from '../auth/decorators/require-area.decorator';
 import { RequirePermissions } from '../auth/decorators/require-permissions.decorator';
 import { PERMISSIONS } from '../auth/constants/permissions.constant';
 import { CurrentTenant } from '../auth/decorators/current-tenant.decorator';
@@ -21,12 +23,13 @@ import { UpdateVipContactDto } from './dto/update-vip-contact.dto';
 import { UpdateVipContactStatusDto } from './dto/update-vip-contact-status.dto';
 
 /**
- * Clientes VIP de Soporte Técnico. Se gestionan desde Configuración > Módulos,
- * pantalla exclusiva del superadministrador: el endpoint aplica la misma restricción.
+ * Clientes VIP de Soporte Técnico. Accesible para quien tenga el permiso MANAGE_VIP_CONTACTS
+ * en el módulo Soporte Técnico.
  */
 @Controller('vip-contacts')
-@UseGuards(JwtAuthGuard, PermissionsGuard, SuperAdminGuard)
-@RequirePermissions(PERMISSIONS.MANAGE_WHATSAPP_CONFIG)
+@UseGuards(JwtAuthGuard, PermissionsGuard, AreaGuard)
+@RequireArea(AgentArea.TECHNICAL_SERVICE)
+@RequirePermissions(PERMISSIONS.MANAGE_VIP_CONTACTS)
 export class VipContactsController {
   constructor(private readonly vipContactsService: VipContactsService) {}
 

@@ -64,24 +64,31 @@ export class DatabaseSeederService implements OnApplicationBootstrap {
 
     for (const roleKey of Object.keys(ROLE_DEFAULT_PERMISSIONS) as Role[]) {
       const rolePermCodes = ROLE_DEFAULT_PERMISSIONS[roleKey];
+      const expectedIds = rolePermCodes
+        .map((code) => permMap.get(code))
+        .filter((id): id is string => Boolean(id));
 
-      for (const code of rolePermCodes) {
-        const permissionId = permMap.get(code);
-        if (permissionId) {
-          await this.prisma.rolePermission.upsert({
-            where: {
-              role_permissionId: {
-                role: roleKey,
-                permissionId,
-              },
-            },
-            update: {},
-            create: {
+      await this.prisma.rolePermission.deleteMany({
+        where: {
+          role: roleKey,
+          permissionId: { notIn: expectedIds },
+        },
+      });
+
+      for (const permissionId of expectedIds) {
+        await this.prisma.rolePermission.upsert({
+          where: {
+            role_permissionId: {
               role: roleKey,
               permissionId,
             },
-          });
-        }
+          },
+          update: {},
+          create: {
+            role: roleKey,
+            permissionId,
+          },
+        });
       }
     }
     this.logger.log('✔ Permisos y Matriz de Roles (RBAC) verificados.');

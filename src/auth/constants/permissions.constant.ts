@@ -1,14 +1,19 @@
 import { Role } from '@prisma/client';
 
 export const PERMISSIONS = {
-  // Módulo Servicio Técnico
+  // Módulo Soporte Técnico
   ACCESS_TECHNICAL_SERVICE: 'ACCESS_TECHNICAL_SERVICE',
   MANAGE_TECHNICAL_AI: 'MANAGE_TECHNICAL_AI',
+  MANAGE_TECHNICAL_WHATSAPP: 'MANAGE_TECHNICAL_WHATSAPP',
+  MANAGE_ERP_SYNC: 'MANAGE_ERP_SYNC',
+  MANAGE_VIP_CONTACTS: 'MANAGE_VIP_CONTACTS',
 
   // Módulo Contadores
   ACCESS_ACCOUNTING_CHATS: 'ACCESS_ACCOUNTING_CHATS',
   MANAGE_ACCOUNTING_CLIENTS: 'MANAGE_ACCOUNTING_CLIENTS',
   MANAGE_ACCOUNTING_AI: 'MANAGE_ACCOUNTING_AI',
+  MANAGE_ACCOUNTING_WHATSAPP: 'MANAGE_ACCOUNTING_WHATSAPP',
+  MANAGE_ACCOUNTING_OUTREACH: 'MANAGE_ACCOUNTING_OUTREACH',
 
   // Conversaciones y Chat WhatsApp
   READ_CHATS: 'READ_CHATS',
@@ -24,8 +29,7 @@ export const PERMISSIONS = {
   CREATE_TICKET: 'CREATE_TICKET',
   UPDATE_TICKET: 'UPDATE_TICKET',
 
-  // Administración del Sistema & Configuración
-  MANAGE_WHATSAPP_CONFIG: 'MANAGE_WHATSAPP_CONFIG',
+  // Administración General
   MANAGE_USERS_ROLES: 'MANAGE_USERS_ROLES',
   VIEW_AUDIT_LOGS: 'VIEW_AUDIT_LOGS',
 } as const;
@@ -35,16 +39,37 @@ export type PermissionCode = (typeof PERMISSIONS)[keyof typeof PERMISSIONS];
 export const PERMISSION_DEFINITIONS = [
   {
     code: PERMISSIONS.ACCESS_TECHNICAL_SERVICE,
-    name: 'Acceso a Servicio Técnico',
+    name: 'Acceso a Soporte Técnico',
     description:
-      'Habilita el módulo de Servicio Técnico (Chats de IA y Tickets)',
+      'Habilita el módulo de Soporte Técnico (Chats de IA y Tickets)',
     category: 'technical_service',
   },
   {
     code: PERMISSIONS.MANAGE_TECHNICAL_AI,
-    name: 'Configurar y Entrenar IA Técnica',
+    name: 'Agentes IA (Soporte Técnico)',
     description:
-      'Permite editar prompts, reglas, base de conocimiento y simular el agente de Servicio Técnico',
+      'Permite editar prompts, reglas, base de conocimiento y simular el agente de Soporte Técnico',
+    category: 'technical_service',
+  },
+  {
+    code: PERMISSIONS.MANAGE_TECHNICAL_WHATSAPP,
+    name: 'Configurar WhatsApp (Soporte Técnico)',
+    description:
+      'Permite configurar la línea de WhatsApp (Meta Cloud API) de Soporte Técnico',
+    category: 'technical_service',
+  },
+  {
+    code: PERMISSIONS.MANAGE_ERP_SYNC,
+    name: 'Sincronización con ERP',
+    description:
+      'Permite configurar y ejecutar la sincronización con HelpCopies ERP',
+    category: 'technical_service',
+  },
+  {
+    code: PERMISSIONS.MANAGE_VIP_CONTACTS,
+    name: 'Clientes VIP',
+    description:
+      'Permite gestionar los Clientes VIP de Soporte Técnico a los que la IA no les responde',
     category: 'technical_service',
   },
   {
@@ -62,9 +87,23 @@ export const PERMISSION_DEFINITIONS = [
   },
   {
     code: PERMISSIONS.MANAGE_ACCOUNTING_AI,
-    name: 'Configurar y Entrenar IA Contadores',
+    name: 'Agentes IA (Contadores)',
     description:
       'Permite editar prompts, reglas, base de conocimiento y simular el agente de Contadores',
+    category: 'accounting',
+  },
+  {
+    code: PERMISSIONS.MANAGE_ACCOUNTING_WHATSAPP,
+    name: 'Configurar WhatsApp (Contadores)',
+    description:
+      'Permite configurar la línea de WhatsApp (Meta Cloud API) de Contadores',
+    category: 'accounting',
+  },
+  {
+    code: PERMISSIONS.MANAGE_ACCOUNTING_OUTREACH,
+    name: 'Envíos Programados',
+    description:
+      'Permite configurar los envíos programados mensuales de Contadores',
     category: 'accounting',
   },
   {
@@ -118,21 +157,14 @@ export const PERMISSION_DEFINITIONS = [
     category: 'tickets',
   },
   {
-    code: PERMISSIONS.MANAGE_WHATSAPP_CONFIG,
-    name: 'Configurar WhatsApp de sus módulos',
-    description:
-      'Permite configurar la línea de WhatsApp (Meta Cloud API) de los módulos asignados',
-    category: 'admin',
-  },
-  {
     code: PERMISSIONS.MANAGE_USERS_ROLES,
-    name: 'Administrar Usuarios y Permisos',
+    name: 'Administrar usuarios y permisos',
     description: 'Permite dar de alta usuarios y asignar permisos por módulo',
     category: 'admin',
   },
   {
     code: PERMISSIONS.VIEW_AUDIT_LOGS,
-    name: 'Consultar Registros de Auditoría',
+    name: 'Ver auditoría',
     description:
       'Permite auditar qué usuario realizó cada acción en el sistema',
     category: 'admin',
@@ -141,7 +173,6 @@ export const PERMISSION_DEFINITIONS = [
 
 export const TECHNICAL_SERVICE_BUNDLE: PermissionCode[] = [
   PERMISSIONS.ACCESS_TECHNICAL_SERVICE,
-  PERMISSIONS.MANAGE_TECHNICAL_AI,
   PERMISSIONS.READ_CHATS,
   PERMISSIONS.SEND_CHAT_MESSAGE,
   PERMISSIONS.ASSIGN_CONVERSATION,
@@ -150,12 +181,18 @@ export const TECHNICAL_SERVICE_BUNDLE: PermissionCode[] = [
   PERMISSIONS.MANAGE_EQUIPMENT,
   PERMISSIONS.CREATE_TICKET,
   PERMISSIONS.UPDATE_TICKET,
+  PERMISSIONS.MANAGE_ERP_SYNC,
+  PERMISSIONS.MANAGE_VIP_CONTACTS,
+  PERMISSIONS.MANAGE_TECHNICAL_WHATSAPP,
+  PERMISSIONS.MANAGE_TECHNICAL_AI,
 ];
 
 export const ACCOUNTING_BUNDLE: PermissionCode[] = [
   PERMISSIONS.ACCESS_ACCOUNTING_CHATS,
   PERMISSIONS.MANAGE_ACCOUNTING_CLIENTS,
   PERMISSIONS.MANAGE_ACCOUNTING_AI,
+  PERMISSIONS.MANAGE_ACCOUNTING_WHATSAPP,
+  PERMISSIONS.MANAGE_ACCOUNTING_OUTREACH,
 ];
 
 /** Permisos que habilitan configurar y entrenar la IA de algún módulo. */
@@ -164,14 +201,24 @@ export const AI_TRAINING_PERMISSIONS: PermissionCode[] = [
   PERMISSIONS.MANAGE_ACCOUNTING_AI,
 ];
 
+/** Permisos de configuración avanzada de módulos (desactivados por defecto para operadores nuevos). */
+export const MODULE_CONFIG_PERMISSIONS: PermissionCode[] = [
+  ...AI_TRAINING_PERMISSIONS,
+  PERMISSIONS.MANAGE_TECHNICAL_WHATSAPP,
+  PERMISSIONS.MANAGE_ERP_SYNC,
+  PERMISSIONS.MANAGE_VIP_CONTACTS,
+  PERMISSIONS.MANAGE_ACCOUNTING_WHATSAPP,
+  PERMISSIONS.MANAGE_ACCOUNTING_OUTREACH,
+];
+
 /**
  * Operador de módulo: trabaja chats, tickets y clientes de sus áreas asignadas
- * (las áreas siguen limitando qué ve). No incluye configuración de IA (reservada a la administración).
+ * (las áreas siguen limitando qué ve). No incluye configuración de módulo por defecto.
  */
 export const OPERATOR_BUNDLE: PermissionCode[] = [
   ...TECHNICAL_SERVICE_BUNDLE,
   ...ACCOUNTING_BUNDLE,
-].filter((code) => !AI_TRAINING_PERMISSIONS.includes(code));
+].filter((code) => !MODULE_CONFIG_PERMISSIONS.includes(code));
 
 export const ROLE_DEFAULT_PERMISSIONS: Record<Role, PermissionCode[]> = {
   SUPER_ADMIN: Object.values(PERMISSIONS),
