@@ -81,7 +81,8 @@ pnpm prisma generate
 # Aplicar cambios del esquema a PostgreSQL
 pnpm prisma db push
 
-# Poblar datos base (permisos, roles, HelpCopies SRL y usuarios)
+# Poblar datos base (permisos, roles, HelpCopies SRL y usuarios).
+# Requiere SEED_ADMIN_PASSWORD en .env y borra los demás usuarios: solo para desarrollo
 pnpm exec prisma db seed
 
 # Abrir Prisma Studio (explorador visual de la base de datos)

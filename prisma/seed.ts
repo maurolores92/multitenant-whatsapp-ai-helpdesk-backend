@@ -4,14 +4,20 @@ import {
   PERMISSION_DEFINITIONS,
   ROLE_DEFAULT_PERMISSIONS,
 } from '../src/auth/constants/permissions.constant';
+import { readBaseUsersPassword } from '../src/prisma/base-users-password';
 import { createPostgresAdapter } from '../src/prisma/postgres-adapter';
 
 const prisma = new PrismaClient({ adapter: createPostgresAdapter() });
 
 async function main() {
-  // Este seeder crea usuarios con contraseña pública y BORRA todos los demás usuarios
+  // Este seeder BORRA todos los usuarios que no sean los iniciales
   if (process.env.NODE_ENV === 'production') {
     throw new Error('El seeder de desarrollo no se puede ejecutar en producción.');
+  }
+
+  const basePassword = readBaseUsersPassword();
+  if (!basePassword) {
+    throw new Error('Falta SEED_ADMIN_PASSWORD: define la contraseña de los usuarios iniciales.');
   }
 
   console.log('--- Iniciando Seeder Completo ---');
@@ -101,8 +107,7 @@ async function main() {
   }
 
   // 4. Crear únicamente Superadmin y Admin de HelpCopies SRL
-  const salt = await bcrypt.genSalt(10);
-  const defaultPassword = await bcrypt.hash('password123', salt);
+  const defaultPassword = await bcrypt.hash(basePassword, 10);
 
   // Superadmin
   await prisma.user.upsert({

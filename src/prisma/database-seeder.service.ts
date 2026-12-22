@@ -1,5 +1,6 @@
 import { Injectable, OnApplicationBootstrap, Logger } from '@nestjs/common';
 import * as bcrypt from 'bcryptjs';
+import { readBaseUsersPassword } from './base-users-password';
 import { PrismaService } from './prisma.service';
 import { Role } from '@prisma/client';
 import {
@@ -98,10 +99,9 @@ export class DatabaseSeederService implements OnApplicationBootstrap {
    * 2. Empresa Inicial (Tenant) y Usuarios con Roles
    */
   async seedDefaultTenantAndUsers() {
-    // Los usuarios base usan una contraseña pública: solo se crean fuera de producción
-    const canCreateBaseUsers = process.env.NODE_ENV !== 'production';
-    const salt = await bcrypt.genSalt(10);
-    const defaultHashedPassword = await bcrypt.hash('password123', salt);
+    // Sin SEED_ADMIN_PASSWORD, o en producción, no se crean usuarios base
+    const basePassword = readBaseUsersPassword();
+    const baseHashedPassword = basePassword ? await bcrypt.hash(basePassword, 10) : null;
 
     // Recuperar cualquier usuario global (sin compañía) cuyo rol haya quedado degradado por error
     await this.prisma.user.updateMany({
@@ -120,19 +120,21 @@ export class DatabaseSeederService implements OnApplicationBootstrap {
       where: { role: Role.SUPER_ADMIN },
     });
 
-    if (!superAdmin && !canCreateBaseUsers) {
-      this.logger.warn('No hay ningún Superadmin. En producción no se crean usuarios por defecto.');
-    } else if (!superAdmin) {
+    if (!superAdmin && baseHashedPassword) {
       superAdmin = await this.prisma.user.create({
         data: {
           name: 'Super Administrador',
           email: superAdminEmail,
-          password: defaultHashedPassword,
+          password: baseHashedPassword,
           role: Role.SUPER_ADMIN,
           tenantId: null,
         },
       });
       this.logger.log(`✔ Usuario Superadmin creado: ${superAdmin.email} (Rol: SUPER_ADMIN)`);
+    } else if (!superAdmin) {
+      this.logger.warn(
+        'No hay ningún Superadmin. Para crearlo en desarrollo, define SEED_ADMIN_PASSWORD; en producción no se crea.',
+      );
     }
 
     // 2. Crear Empresa Inicial (HelpCopies SRL)
@@ -204,13 +206,13 @@ export class DatabaseSeederService implements OnApplicationBootstrap {
           },
         });
         this.logger.log(`✔ Usuario Admin actualizado a: ${companyAdmin.email}`);
-      } else if (canCreateBaseUsers) {
+      } else if (baseHashedPassword) {
         companyAdmin = await this.prisma.user.create({
           data: {
             tenantId: tenant.id,
             name: 'Administrador HelpCopies',
             email: companyAdminEmail,
-            password: defaultHashedPassword,
+            password: baseHashedPassword,
             role: Role.ADMIN,
           },
         });

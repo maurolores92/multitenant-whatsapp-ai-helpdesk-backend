@@ -41,14 +41,20 @@ describe('AiTraining (e2e)', () => {
     // Login as Superadmin
     const superRes = await request(app.getHttpServer())
       .post('/api/auth/login')
-      .send({ email: 'superadmin@admin.com', password: 'password123' })
+      .send({
+        email: 'superadmin@admin.com',
+        password: process.env.SEED_ADMIN_PASSWORD,
+      })
       .expect(200);
     superadminToken = superRes.body.accessToken;
 
     // Login as Tenant Admin
     const adminRes = await request(app.getHttpServer())
       .post('/api/auth/login')
-      .send({ email: 'admin@helpcopies.com', password: 'password123' })
+      .send({
+        email: 'admin@helpcopies.com',
+        password: process.env.SEED_ADMIN_PASSWORD,
+      })
       .expect(200);
     tenantAdminToken = adminRes.body.accessToken;
   }, 30000);

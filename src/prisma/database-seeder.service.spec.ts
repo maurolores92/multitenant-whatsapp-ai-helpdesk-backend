@@ -5,13 +5,17 @@ jest.mock('../agents/agents.helper', () => ({
 }));
 
 describe('DatabaseSeederService: usuarios base', () => {
-  const originalEnv = process.env.NODE_ENV;
+  const originalEnv = process.env;
   afterEach(() => {
-    process.env.NODE_ENV = originalEnv;
+    process.env = originalEnv;
   });
 
-  const run = async (nodeEnv: string) => {
-    process.env.NODE_ENV = nodeEnv;
+  const run = async (nodeEnv: string, seedPassword = 'clave-de-prueba') => {
+    process.env = {
+      ...originalEnv,
+      NODE_ENV: nodeEnv,
+      SEED_ADMIN_PASSWORD: seedPassword,
+    };
     const user = {
       updateMany: jest.fn(),
       findFirst: jest.fn().mockResolvedValue(null),
@@ -33,6 +37,10 @@ describe('DatabaseSeederService: usuarios base', () => {
 
   it('en producción no crea usuarios aunque falten los administradores', async () => {
     expect((await run('production')).create).not.toHaveBeenCalled();
+  });
+
+  it('en desarrollo no crea usuarios si falta SEED_ADMIN_PASSWORD', async () => {
+    expect((await run('development', '')).create).not.toHaveBeenCalled();
   });
 
   it('en desarrollo crea el superadmin y el admin', async () => {
