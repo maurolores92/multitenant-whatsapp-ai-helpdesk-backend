@@ -1,10 +1,16 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
-import { EquipmentStatus, Prisma, TicketStatus } from '@prisma/client';
+import {
+  EquipmentStatus,
+  ErpContractKind,
+  Prisma,
+  TicketStatus,
+} from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { ListErpCustomersDto } from './dto/list-erp-customers.dto';
 import {
   displayPhone,
   distinctContractKinds,
+  distinctContractTypes,
   toEquipmentRow,
   toSnapshotOnlyRow,
 } from './erp-customers.mapper';
@@ -45,7 +51,9 @@ export class ErpCustomersService {
           cuit: true,
           phone: true,
           locality: true,
-          machineSnapshots: { select: { contractKind: true } },
+          machineSnapshots: {
+            select: { contractKind: true, contractTypeName: true },
+          },
           _count: {
             select: {
               equipments: { where: ACTIVE_EQUIPMENT },
@@ -73,11 +81,39 @@ export class ErpCustomersService {
         equipmentsCount: customer._count.equipments,
         openTicketsCount: customer._count.tickets,
         contractKinds: distinctContractKinds(customer.machineSnapshots),
+        contractTypes: distinctContractTypes(customer.machineSnapshots),
       })),
       total,
       lastSyncAt: integration?.lastSyncAt ?? null,
       lastSyncStatus: integration?.lastSyncStatus ?? null,
     };
+  }
+
+  /** Todos los tipos de contrato que llegaron en la última sincronización, con cuántos equipos tiene cada uno. */
+  async contractTypes(tenantId: string) {
+    const groups = await this.prisma.erpMachineSnapshot.groupBy({
+      by: ['contractTypeName', 'contractKind'],
+      where: { tenantId, contractTypeName: { not: null } },
+      _count: { _all: true },
+    });
+
+    const byName = new Map<
+      string,
+      { name: string; kind: ErpContractKind; equipmentsCount: number }
+    >();
+    for (const group of groups) {
+      const name = group.contractTypeName?.trim();
+      if (!name) continue;
+      const current = byName.get(name);
+      if (current) current.equipmentsCount += group._count._all;
+      else
+        byName.set(name, {
+          name,
+          kind: group.contractKind,
+          equipmentsCount: group._count._all,
+        });
+    }
+    return [...byName.values()].sort((a, b) => a.name.localeCompare(b.name));
   }
 
   async findOne(tenantId: string, id: string) {
@@ -146,8 +182,19 @@ export class ErpCustomersService {
       tenantId,
       isActive: true,
       externalCode: query.origin === 'whatsapp' ? null : { not: null },
-      ...(query.contractKind
-        ? { machineSnapshots: { some: { contractKind: query.contractKind } } }
+      ...(query.contractKind || query.contractType
+        ? {
+            machineSnapshots: {
+              some: {
+                ...(query.contractKind
+                  ? { contractKind: query.contractKind }
+                  : {}),
+                ...(query.contractType
+                  ? { contractTypeName: query.contractType }
+                  : {}),
+              },
+            },
+          }
         : {}),
       ...(search
         ? {

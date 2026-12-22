@@ -40,4 +40,10 @@ export class ListErpCustomersDto {
   @IsOptional()
   @IsEnum(ErpContractKind)
   contractKind?: ErpContractKind;
+
+  /** Clientes con al menos un equipo de este tipo de contrato del ERP (nombre exacto, ej. "CLIENTE ABONADO 2") */
+  @IsOptional()
+  @IsString()
+  @MaxLength(150)
+  contractType?: string;
 }

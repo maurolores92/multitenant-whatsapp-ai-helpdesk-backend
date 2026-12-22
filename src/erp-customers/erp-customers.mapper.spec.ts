@@ -2,6 +2,7 @@ import { ErpContractKind, ErpMachineSnapshot } from '@prisma/client';
 import {
   displayPhone,
   distinctContractKinds,
+  distinctContractTypes,
   toEquipmentRow,
   toSnapshotOnlyRow,
 } from './erp-customers.mapper';
@@ -106,5 +107,30 @@ describe('erp-customers.mapper', () => {
         { contractKind: ErpContractKind.TYM },
       ]),
     ).toEqual([ErpContractKind.SUBSCRIBER, ErpContractKind.TYM]);
+  });
+});
+
+describe('distinctContractTypes', () => {
+  it('lista cada tipo de contrato una vez, por nombre, sin los equipos sin tipo', () => {
+    expect(
+      distinctContractTypes([
+        {
+          contractTypeName: 'CLIENTE TYM 2',
+          contractKind: ErpContractKind.TYM,
+        },
+        {
+          contractTypeName: 'CLIENTE ABONADO 1',
+          contractKind: ErpContractKind.SUBSCRIBER,
+        },
+        {
+          contractTypeName: 'CLIENTE TYM 2',
+          contractKind: ErpContractKind.TYM,
+        },
+        { contractTypeName: null, contractKind: ErpContractKind.OTHER },
+      ]),
+    ).toEqual([
+      { name: 'CLIENTE ABONADO 1', kind: ErpContractKind.SUBSCRIBER },
+      { name: 'CLIENTE TYM 2', kind: ErpContractKind.TYM },
+    ]);
   });
 });

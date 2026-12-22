@@ -26,6 +26,12 @@ export class ErpCustomersController {
     return this.service.list(tenantId, query);
   }
 
+  /** Tipos de contrato sincronizados (para el filtro de la página). Antes de :id. */
+  @Get('contract-types')
+  contractTypes(@CurrentTenant() tenantId: string) {
+    return this.service.contractTypes(tenantId);
+  }
+
   @Get(':id')
   findOne(@CurrentTenant() tenantId: string, @Param('id') id: string) {
     return this.service.findOne(tenantId, id);

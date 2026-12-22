@@ -132,6 +132,29 @@ export const toSnapshotOnlyRow = (
   contract: toEquipmentContract(snapshot),
 });
 
+/** Tipo de contrato del ERP (tipo de máquina) con su clase: "CLIENTE ABONADO 2" → SUBSCRIBER. */
+export interface ContractTypeTag {
+  name: string;
+  kind: ErpContractKind;
+}
+
+/** Tipos de contrato distintos de los equipos de un cliente, por nombre. Los equipos sin tipo no suman. */
+export const distinctContractTypes = (
+  snapshots: Array<{
+    contractTypeName: string | null;
+    contractKind: ErpContractKind;
+  }>,
+): ContractTypeTag[] => {
+  const byName = new Map<string, ContractTypeTag>();
+  for (const snapshot of snapshots) {
+    const name = snapshot.contractTypeName?.trim();
+    if (name && !byName.has(name)) {
+      byName.set(name, { name, kind: snapshot.contractKind });
+    }
+  }
+  return [...byName.values()].sort((a, b) => a.name.localeCompare(b.name));
+};
+
 /** Clases de contrato distintas de un cliente, en orden estable. */
 export const distinctContractKinds = (
   snapshots: Array<{ contractKind: ErpContractKind }>,
