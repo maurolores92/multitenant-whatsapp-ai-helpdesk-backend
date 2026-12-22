@@ -11,6 +11,7 @@ describe('ConversationQueryService', () => {
         findFirst: jest.fn(),
       },
       message: { findMany: jest.fn().mockResolvedValue([]) },
+      $queryRaw: jest.fn().mockResolvedValue([]),
     };
     return {
       prisma,
@@ -44,6 +45,57 @@ describe('ConversationQueryService', () => {
 
       const where = prisma.conversation.findMany.mock.calls[0][0].where;
       expect(where.OR).toEqual([{ agent: { area: { in: [] } } }]);
+    });
+  });
+
+  describe('getConversations: no leídos', () => {
+    it('debe agregar la cantidad de mensajes sin leer de cada conversación', async () => {
+      const { prisma, service } = buildService();
+      prisma.conversation.findMany.mockResolvedValue([
+        { id: 'conv-1' },
+        { id: 'conv-2' },
+      ]);
+      prisma.$queryRaw.mockResolvedValue([
+        { conversationId: 'conv-1', unread: 3 },
+      ]);
+
+      const result = await service.getConversations('tenant-1', [
+        AgentArea.TECHNICAL_SERVICE,
+      ]);
+
+      expect(result.map((c) => c.unreadCount)).toEqual([3, 0]);
+    });
+
+    it('no debe consultar no leídos si no hay conversaciones', async () => {
+      const { prisma, service } = buildService();
+
+      await service.getConversations('tenant-1', [AgentArea.ACCOUNTING]);
+
+      expect(prisma.$queryRaw).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('markAsRead', () => {
+    it('debe guardar quién leyó la conversación y cuándo', async () => {
+      const { prisma, service } = buildService();
+      prisma.conversation.findFirst.mockResolvedValue({
+        id: 'conv-1',
+        agent: null,
+      });
+      (prisma.conversation as any).update = jest.fn().mockResolvedValue({
+        id: 'conv-1',
+        lastReadAt: new Date(),
+        lastReadBy: { id: 'user-1', name: 'Ana' },
+      });
+
+      const read = await service.markAsRead('tenant-1', 'conv-1', 'user-1', [
+        AgentArea.TECHNICAL_SERVICE,
+      ]);
+
+      const data = (prisma.conversation as any).update.mock.calls[0][0].data;
+      expect(data.lastReadByUserId).toBe('user-1');
+      expect(data.lastReadAt).toBeInstanceOf(Date);
+      expect(read.area).toBe(AgentArea.TECHNICAL_SERVICE);
     });
   });
 

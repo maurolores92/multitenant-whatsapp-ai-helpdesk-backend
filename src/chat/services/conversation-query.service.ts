@@ -1,5 +1,5 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
-import { AgentArea, ConversationStatus } from '@prisma/client';
+import { AgentArea, ConversationStatus, Prisma } from '@prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
 import {
   buildAgentAreaFilter,
@@ -69,7 +69,7 @@ export class ConversationQueryService {
       ? userAreas.filter((area) => area === options.area)
       : userAreas;
 
-    return this.prisma.conversation.findMany({
+    const conversations = await this.prisma.conversation.findMany({
       where: {
         tenantId,
         ...(status ? { status } : {}),
@@ -101,6 +101,8 @@ export class ConversationQueryService {
           },
         },
         assignedUser: { select: { id: true, name: true, role: true } },
+        lastReadBy: { select: { id: true, name: true } },
+        _count: { select: { messages: true } },
         messages: {
           take: 1,
           orderBy: { createdAt: 'desc' },
@@ -110,6 +112,65 @@ export class ConversationQueryService {
       },
       orderBy: { lastMessageAt: 'desc' },
     });
+
+    const unread = await this.countUnreadMessages(
+      conversations.map((c) => c.id),
+    );
+
+    return conversations.map((c) => ({
+      ...c,
+      unreadCount: unread.get(c.id) ?? 0,
+    }));
+  }
+
+  /**
+   * Mensajes del cliente posteriores a la última lectura de cada conversación
+   * (todos, si nadie la leyó todavía).
+   */
+  private async countUnreadMessages(
+    conversationIds: string[],
+  ): Promise<Map<string, number>> {
+    if (conversationIds.length === 0) return new Map();
+
+    const rows = await this.prisma.$queryRaw<
+      { conversationId: string; unread: number }[]
+    >(Prisma.sql`
+      SELECT m."conversationId", COUNT(*)::int AS unread
+      FROM messages m
+      JOIN conversations c ON c.id = m."conversationId"
+      WHERE m."conversationId" IN (${Prisma.join(conversationIds)})
+        AND m."senderType" = 'CUSTOMER'
+        AND (c."lastReadAt" IS NULL OR m."createdAt" > c."lastReadAt")
+      GROUP BY m."conversationId"
+    `);
+
+    return new Map(rows.map((r) => [r.conversationId, Number(r.unread)]));
+  }
+
+  /** Registra que el usuario leyó la conversación (lectura compartida por el equipo). */
+  async markAsRead(
+    tenantId: string,
+    conversationId: string,
+    userId: string,
+    areas: AgentArea[],
+  ) {
+    const conversation = await this.findAccessibleConversation(
+      tenantId,
+      conversationId,
+      areas,
+    );
+
+    const updated = await this.prisma.conversation.update({
+      where: { id: conversationId },
+      data: { lastReadAt: new Date(), lastReadByUserId: userId },
+      select: {
+        id: true,
+        lastReadAt: true,
+        lastReadBy: { select: { id: true, name: true } },
+      },
+    });
+
+    return { ...updated, area: conversation.area };
   }
 
   /** Historial de mensajes de una conversación accesible para el usuario. */

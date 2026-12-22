@@ -451,6 +451,33 @@ export class ChatService {
   }
 
   /**
+   * Marca la conversación como leída por el operador y avisa al resto del equipo
+   * (la bandeja muestra quién la leyó por última vez y reinicia los no leídos).
+   */
+  async markConversationRead(
+    tenantId: string,
+    conversationId: string,
+    userId: string,
+    areas: AgentArea[],
+  ) {
+    const { area, ...read } = await this.conversationQuery.markAsRead(
+      tenantId,
+      conversationId,
+      userId,
+      areas,
+    );
+
+    this.eventsGateway.emitToArea(tenantId, area, 'chat:conversation_updated', {
+      conversationId,
+      lastReadAt: read.lastReadAt,
+      lastReadBy: read.lastReadBy,
+      unreadCount: 0,
+    });
+
+    return read;
+  }
+
+  /**
    * Devolver la conversación a la IA (reactiva las respuestas automáticas del bot)
    */
   async releaseConversationToBot(

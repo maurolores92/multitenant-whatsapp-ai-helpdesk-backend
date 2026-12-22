@@ -240,6 +240,7 @@ model User {
   // Relaciones
   sentMessages          Message[]        @relation("UserSentMessages")
   assignedConversations Conversation[]   @relation("UserAssignedConversations")
+  readConversations     Conversation[]   @relation("UserReadConversations")
   assignedTickets       Ticket[]         @relation("TechnicianAssignedTickets")
   auditLogs             AuditLog[]
   notifications         Notification[]
@@ -425,6 +426,12 @@ model Conversation {
 
   // Resumen del problema generado por la IA al transferir
   aiDiagnostic String? @db.Text
+
+  // Última lectura del chat por un operador (compartida por todo el equipo).
+  // Los mensajes del cliente posteriores a lastReadAt cuentan como no leídos.
+  lastReadAt       DateTime?
+  lastReadByUserId String?
+  lastReadBy       User?     @relation("UserReadConversations", fields: [lastReadByUserId], references: [id], onDelete: SetNull)
 
   lastMessageAt DateTime @default(now())
   createdAt     DateTime @default(now())

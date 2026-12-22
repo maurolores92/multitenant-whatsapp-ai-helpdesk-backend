@@ -65,6 +65,24 @@ export class ChatController {
   }
 
   /**
+   * Marcar la conversación como leída por el operador autenticado
+   */
+  @Patch('conversations/:id/read')
+  async markConversationRead(
+    @CurrentTenant() tenantId: string,
+    @CurrentUser('id') userId: string,
+    @ChatAreas(PERMISSIONS.READ_CHATS) areas: AgentArea[],
+    @Param('id') conversationId: string,
+  ) {
+    return this.chatService.markConversationRead(
+      tenantId,
+      conversationId,
+      userId,
+      areas,
+    );
+  }
+
+  /**
    * Enviar mensaje oficial por WhatsApp como operador humano
    * (Queda asentado qué usuario envió el mensaje)
    */
