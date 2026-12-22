@@ -12,8 +12,15 @@ import { AuditService } from '../../audit/audit.service';
 import { ConversationEventsPublisher } from '../../notifications/conversation-events.publisher';
 import { EscalationPayloadData } from '../ai-escalation.types';
 import { buildUnregisteredCustomerUpdate } from '../unregistered-customer.policy';
-import { buildTicketCreatedTitle, formatTicketCode } from '../ticket-notification.formatter';
+import {
+  buildTicketCreatedTitle,
+  formatTicketCode,
+} from '../ticket-notification.formatter';
 import { resolveTicketCategory } from '../ticket-category.policy';
+import {
+  loadCustomerCoverages,
+  loadEquipmentCoverage,
+} from '../contract-coverage.context';
 
 const CLOSED_STATUSES = [TicketStatus.RESOLVED, TicketStatus.CANCELLED];
 
@@ -50,30 +57,39 @@ export class AiTicketEscalationService {
     return this.createTicket(request, category);
   }
 
-  /** Determina si el ticket corresponde a Insumos (TyM 1/2 o no cliente) o a Soporte Técnico. */
+  /**
+   * Determina si el ticket va a Insumos o a Soporte Técnico según el contrato del equipo (o de todos
+   * los equipos del cliente si no se identificó cuál) y lo que pide. Ver ticket-category.policy.
+   */
   private async determineCategory({
     tenantId,
     customerId,
     data,
   }: EscalationRequest): Promise<TicketCategory> {
-    const [customer, equipment] = await Promise.all([
-      this.prisma.customer.findFirst({
-        where: { id: customerId, tenantId },
-        select: { externalCode: true },
-      }),
+    const customer = await this.prisma.customer.findFirst({
+      where: { id: customerId, tenantId },
+      select: { externalCode: true },
+    });
+    const isUnregisteredCustomer = !customer?.externalCode;
+    const hasIdentifiedEquipment = Boolean(data.equipmentId);
+
+    const [equipmentCoverage, customerCoverages] = await Promise.all([
       data.equipmentId
-        ? this.prisma.equipment?.findFirst({
-            where: { id: data.equipmentId, tenantId },
-            select: { specifications: true },
-          })
+        ? loadEquipmentCoverage(this.prisma, tenantId, data.equipmentId)
         : Promise.resolve(null),
+      !hasIdentifiedEquipment && !isUnregisteredCustomer
+        ? loadCustomerCoverages(this.prisma, tenantId, customerId)
+        : Promise.resolve([]),
     ]);
 
     return resolveTicketCategory({
       aiRequestedCategory: data.ticketCategory,
       ticketReason: data.ticketReason,
-      equipment,
-      isUnregisteredCustomer: !customer?.externalCode,
+      requestedSupply: data.requestedSupply,
+      equipmentCoverage,
+      hasIdentifiedEquipment,
+      customerCoverages,
+      isUnregisteredCustomer,
     });
   }
 
@@ -213,13 +229,7 @@ export class AiTicketEscalationService {
   }
 
   private async createTicket(
-    {
-      tenantId,
-      agentId,
-      conversationId,
-      customerId,
-      data,
-    }: EscalationRequest,
+    { tenantId, agentId, conversationId, customerId, data }: EscalationRequest,
     category: TicketCategory,
   ): Promise<Ticket> {
     await this.prisma.conversation.update({

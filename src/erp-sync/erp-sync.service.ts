@@ -7,26 +7,36 @@ import {
   OnModuleDestroy,
 } from '@nestjs/common';
 import { HttpService } from '@nestjs/axios';
-import { ErpAuthType, Prisma } from '@prisma/client';
+import { Prisma } from '@prisma/client';
 import { firstValueFrom } from 'rxjs';
 import { PrismaService } from '../prisma/prisma.service';
 import { AuditService } from '../audit/audit.service';
 import { NotificationsService } from '../notifications/notifications.service';
 import { EventsGateway } from '../notifications/events.gateway';
 import { UpdateErpConfigDto } from './dto/update-erp-config.dto';
+import { ErpMachineSnapshotService } from './services/erp-machine-snapshot.service';
+import {
+  DAILY_SYNC_CHECK_INTERVAL_MS,
+  isDailySyncDue,
+} from './daily-sync.policy';
 import {
   joinErpUrl,
   mapErpCustomer,
-  mapErpEquipment,
   mapErpProblem,
   normalizeClientCodeKey,
   unwrapErpCollection,
 } from './erp-mapper.helper';
+import { mapErpMachineToEquipment } from './erp-machine-snapshot.mapper';
+import {
+  ERP_API_KEY_HEADER,
+  ERP_SYNC_ENDPOINTS,
+  readErpConnection,
+} from './erp-connection.config';
 
 @Injectable()
 export class ErpSyncService implements OnModuleInit, OnModuleDestroy {
   private readonly logger = new Logger(ErpSyncService.name);
-  private monthlySchedulerTimer: NodeJS.Timeout | null = null;
+  private dailySchedulerTimer: NodeJS.Timeout | null = null;
   private startupCheckTimer: NodeJS.Timeout | null = null;
   private readonly runningTenants = new Set<string>();
 
@@ -36,181 +46,158 @@ export class ErpSyncService implements OnModuleInit, OnModuleDestroy {
     private readonly auditService: AuditService,
     private readonly notificationsService: NotificationsService,
     private readonly eventsGateway: EventsGateway,
+    private readonly snapshotService: ErpMachineSnapshotService,
   ) {}
 
   onModuleInit() {
-    // Prueba inicial no bloqueante de conexión contra HelpCopies ERP para mostrar estado en consola
-    void this.checkConnectionsOnStartup();
+    void this.clearStoredCredentials();
 
-    // Verificación inicial al iniciar (si este mes aún no corrió el ETL) y luego cada 12 horas
+    // Sincronización diaria: la primera revisión después de las 00:00 (hora argentina) descarga todo
+    // del ERP. Fuera de esa corrida (y de la sincronización o prueba manual) no se consulta al ERP.
     this.startupCheckTimer = setTimeout(() => {
-      void this.runMonthlyAutoSyncIfDue();
+      void this.runDailyAutoSyncIfDue();
     }, 60 * 1000);
 
-    this.monthlySchedulerTimer = setInterval(() => {
-      void this.runMonthlyAutoSyncIfDue();
-    }, 12 * 60 * 60 * 1000);
-  }
-
-  private async checkConnectionsOnStartup() {
-    try {
-      const integrations = await this.prisma.erpIntegration.findMany({
-        where: { isActive: true, baseUrl: { not: null } },
-        include: { tenant: { select: { name: true } } },
-      });
-
-      if (integrations.length === 0) {
-        this.logger.warn(
-          '[HelpCopies ERP] No hay integraciones ERP activas configuradas; no se probará conexión automática al inicio.',
-        );
-        return;
-      }
-
-      for (const integration of integrations) {
-        this.logger.log(
-          `[HelpCopies ERP] Verificando conexión inicial para "${integration.tenant.name}" (${integration.baseUrl})...`,
-        );
-        try {
-          await this.testConnection(integration.tenantId);
-        } catch {
-          // El detalle del fallo ya queda registrado en consola por testConnection
-        }
-      }
-    } catch (error: any) {
-      this.logger.error(
-        `[HelpCopies ERP] ✖ Error al verificar integraciones ERP en el arranque: ${this.extractErpErrorMessage(error)}`,
-      );
-    }
+    this.dailySchedulerTimer = setInterval(() => {
+      void this.runDailyAutoSyncIfDue();
+    }, DAILY_SYNC_CHECK_INTERVAL_MS);
   }
 
   onModuleDestroy() {
     if (this.startupCheckTimer) {
       clearTimeout(this.startupCheckTimer);
     }
-    if (this.monthlySchedulerTimer) {
-      clearInterval(this.monthlySchedulerTimer);
+    if (this.dailySchedulerTimer) {
+      clearInterval(this.dailySchedulerTimer);
     }
   }
 
-  private async runMonthlyAutoSyncIfDue() {
+  private async runDailyAutoSyncIfDue() {
+    // Sin ERP_BASE_URL / ERP_SYNC_API_KEY no hay conexión: el modal muestra qué variable falta
+    if (readErpConnection().missing.length > 0) return;
+
     try {
       const now = new Date();
 
       const integrations = await this.prisma.erpIntegration.findMany({
-        where: { isActive: true, autoSyncMonthly: true, baseUrl: { not: null } },
+        // `autoSyncMonthly` conserva su nombre en la base: hoy indica la sincronización automática diaria
+        where: { isActive: true, autoSyncMonthly: true },
       });
 
       for (const integration of integrations) {
-        const syncedSameMonth =
-          integration.lastSyncAt &&
-          integration.lastSyncAt.getFullYear() === now.getFullYear() &&
-          integration.lastSyncAt.getMonth() === now.getMonth();
-
-        if (!syncedSameMonth && !this.runningTenants.has(integration.tenantId)) {
-          this.logger.log(`[ETL Mensual] Ejecutando sincronización mensual (1 vez al mes) para tenant ${integration.tenantId}`);
-          await this.syncTenantFromErp(integration.tenantId).catch((err) => {
-            this.logger.error(`[ETL Mensual] Falló tenant ${integration.tenantId}: ${err.message}`);
-          });
+        if (
+          !isDailySyncDue(integration.lastSyncAt, now) ||
+          this.runningTenants.has(integration.tenantId)
+        ) {
+          continue;
         }
+        this.logger.log(
+          `[ERP Diario] Ejecutando sincronización diaria para tenant ${integration.tenantId}`,
+        );
+        await this.syncTenantFromErp(integration.tenantId).catch(
+          (err: unknown) => {
+            this.logger.error(
+              `[ERP Diario] Falló tenant ${integration.tenantId}: ${err instanceof Error ? err.message : String(err)}`,
+            );
+          },
+        );
       }
     } catch (error: any) {
       this.logger.error(
-        `[ETL Mensual] Error al verificar la sincronización mensual: ${this.extractErpErrorMessage(error)}`,
+        `[ERP Diario] Error al verificar la sincronización diaria: ${this.extractErpErrorMessage(error)}`,
+      );
+    }
+  }
+
+  /**
+   * La conexión (URL y clave) vive en variables de entorno y antes se cargaba en el modal: borra de
+   * la base las credenciales viejas (usuario, contraseña y clave) para que no queden guardadas.
+   */
+  private async clearStoredCredentials() {
+    try {
+      const { count } = await this.prisma.erpIntegration.updateMany({
+        where: {
+          OR: [
+            { password: { not: null } },
+            { username: { not: null } },
+            { apiKey: { not: null } },
+          ],
+        },
+        data: { password: null, username: null, apiKey: null },
+      });
+      if (count > 0) {
+        this.logger.log(
+          `[HelpCopies ERP] Se borraron credenciales guardadas en ${count} integraciones (ahora se usan variables de entorno).`,
+        );
+      }
+    } catch (error: unknown) {
+      this.logger.warn(
+        `[HelpCopies ERP] No se pudieron borrar credenciales guardadas: ${error instanceof Error ? error.message : String(error)}`,
       );
     }
   }
 
   async getConfig(tenantId: string) {
-    const tenant = await this.prisma.tenant.findUnique({ where: { id: tenantId } });
+    const tenant = await this.prisma.tenant.findUnique({
+      where: { id: tenantId },
+    });
     if (!tenant) throw new NotFoundException('Empresa no encontrada');
 
-    const [integration, customersCount, equipmentsCount, problemsCount] = await Promise.all([
+    const [
+      integration,
+      customersCount,
+      equipmentsCount,
+      problemsCount,
+      snapshotsCount,
+    ] = await Promise.all([
       this.prisma.erpIntegration.findUnique({ where: { tenantId } }),
       this.prisma.customer.count({ where: { tenantId } }),
       this.prisma.equipment.count({ where: { tenantId } }),
       this.prisma.problemType.count({ where: { tenantId, isActive: true } }),
+      this.prisma.erpMachineSnapshot.count({ where: { tenantId } }),
     ]);
+    const connection = readErpConnection();
 
     return {
-      config: integration
-        ? {
-          ...integration,
-          hasApiKey: Boolean(integration.apiKey),
-          apiKey: integration.apiKey ? '********' : '',
-          hasPassword: Boolean(integration.password),
-          password: integration.password ? '********' : '',
-        }
-        : {
-          tenantId,
-          baseUrl: 'https://api.helpcopies.com/api',
-          authType: ErpAuthType.BEARER_TOKEN,
-          apiKey: '',
-          hasApiKey: false,
-          apiKeyHeader: 'x-api-key',
-          loginEndpoint: '/auth/login',
-          username: '',
-          password: '',
-          hasPassword: false,
-          customersEndpoint: '/clients',
-          equipmentsEndpoint: '/machines',
-          problemsEndpoint: '/problems',
-          autoSyncMonthly: true,
-          isActive: false,
-          lastSyncAt: null,
-          lastSyncStatus: null,
-          lastSyncSummary: null,
-        },
+      config: {
+        isActive: integration?.isActive ?? false,
+        autoSyncMonthly: integration?.autoSyncMonthly ?? true,
+        lastSyncAt: integration?.lastSyncAt ?? null,
+        lastSyncStatus: integration?.lastSyncStatus ?? null,
+        lastSyncSummary: integration?.lastSyncSummary ?? null,
+      },
+      // Nunca se devuelve la clave: solo si está cargada
+      connection: {
+        baseUrl: connection.baseUrl,
+        hasApiKey: Boolean(connection.apiKey),
+        missing: connection.missing,
+      },
       stats: {
         customersCount,
         equipmentsCount,
         problemsCount,
+        snapshotsCount,
       },
     };
   }
 
-  async updateConfig(tenantId: string, dto: UpdateErpConfigDto, actorUserId: string) {
-    const existing = await this.prisma.erpIntegration.findUnique({ where: { tenantId } });
-
-    const data: Prisma.ErpIntegrationUncheckedUpdateInput = {
-      ...(dto.baseUrl !== undefined ? { baseUrl: dto.baseUrl.trim() || null } : {}),
-      ...(dto.authType !== undefined ? { authType: dto.authType } : {}),
-      ...(dto.apiKey !== undefined && dto.apiKey !== '********' ? { apiKey: dto.apiKey.trim() || null } : {}),
-      ...(dto.apiKeyHeader !== undefined ? { apiKeyHeader: dto.apiKeyHeader.trim() || 'x-api-key' } : {}),
-      ...(dto.loginEndpoint !== undefined ? { loginEndpoint: dto.loginEndpoint.trim() || '/auth/login' } : {}),
-      ...(dto.username !== undefined ? { username: dto.username.trim() || null } : {}),
-      ...(dto.password !== undefined && dto.password !== '********' ? { password: dto.password.trim() || null } : {}),
-      ...(dto.customersEndpoint !== undefined
-        ? { customersEndpoint: dto.customersEndpoint.trim() || '/clients' }
+  /** Solo se configura si la integración está activa y si corre la sincronización diaria. */
+  async updateConfig(
+    tenantId: string,
+    dto: UpdateErpConfigDto,
+    actorUserId: string,
+  ) {
+    const data = {
+      ...(dto.autoSyncMonthly !== undefined
+        ? { autoSyncMonthly: dto.autoSyncMonthly }
         : {}),
-      ...(dto.equipmentsEndpoint !== undefined
-        ? { equipmentsEndpoint: dto.equipmentsEndpoint.trim() || '/machines' }
-        : {}),
-      ...(dto.problemsEndpoint !== undefined
-        ? { problemsEndpoint: dto.problemsEndpoint.trim() || '/problems' }
-        : {}),
-      ...(dto.autoSyncMonthly !== undefined ? { autoSyncMonthly: dto.autoSyncMonthly } : {}),
       ...(dto.isActive !== undefined ? { isActive: dto.isActive } : {}),
     };
-
-    const saved = existing
-      ? await this.prisma.erpIntegration.update({ where: { tenantId }, data })
-      : await this.prisma.erpIntegration.create({
-        data: {
-          tenantId,
-          baseUrl: dto.baseUrl?.trim() || 'https://api.helpcopies.com/api',
-          authType: dto.authType || ErpAuthType.BEARER_TOKEN,
-          apiKey: dto.apiKey && dto.apiKey !== '********' ? dto.apiKey.trim() : null,
-          apiKeyHeader: dto.apiKeyHeader?.trim() || 'x-api-key',
-          loginEndpoint: dto.loginEndpoint?.trim() || '/auth/login',
-          username: dto.username?.trim() || null,
-          password: dto.password && dto.password !== '********' ? dto.password.trim() : null,
-          customersEndpoint: dto.customersEndpoint?.trim() || '/clients',
-          equipmentsEndpoint: dto.equipmentsEndpoint?.trim() || '/machines',
-          problemsEndpoint: dto.problemsEndpoint?.trim() || '/problems',
-          autoSyncMonthly: dto.autoSyncMonthly ?? true,
-          isActive: dto.isActive ?? false,
-        },
-      });
+    const saved = await this.prisma.erpIntegration.upsert({
+      where: { tenantId },
+      update: data,
+      create: { tenantId, ...data },
+    });
 
     await this.auditService.log({
       tenantId,
@@ -219,18 +206,13 @@ export class ErpSyncService implements OnModuleInit, OnModuleDestroy {
       entity: 'ErpIntegration',
       entityId: saved.id,
       payload: {
-        baseUrl: saved.baseUrl,
-        authType: saved.authType,
-        customersEndpoint: saved.customersEndpoint,
-        equipmentsEndpoint: saved.equipmentsEndpoint,
-        problemsEndpoint: saved.problemsEndpoint,
         autoSyncMonthly: saved.autoSyncMonthly,
         isActive: saved.isActive,
       },
     });
 
     this.logger.log(
-      `[HelpCopies ERP] Configuración guardada para tenant ${tenantId} (URL: ${saved.baseUrl || 'N/A'}, Activa: ${saved.isActive})`,
+      `[HelpCopies ERP] Configuración guardada para tenant ${tenantId} (Activa: ${saved.isActive}, diaria: ${saved.autoSyncMonthly})`,
     );
 
     return this.getConfig(tenantId);
@@ -239,7 +221,10 @@ export class ErpSyncService implements OnModuleInit, OnModuleDestroy {
   private extractErpErrorMessage(error: any): string {
     const status = error?.response?.status;
     const rawMsg = error?.response?.data?.message;
-    const msg = (Array.isArray(rawMsg) ? rawMsg.join(', ') : rawMsg) || error?.message || 'Error de conexión';
+    const msg =
+      (Array.isArray(rawMsg) ? rawMsg.join(', ') : rawMsg) ||
+      error?.message ||
+      'Error de conexión';
     return status ? `HTTP ${status}: ${msg}` : msg;
   }
 
@@ -257,6 +242,7 @@ export class ErpSyncService implements OnModuleInit, OnModuleDestroy {
       | 'save_customers'
       | 'save_equipments'
       | 'save_problems'
+      | 'save_snapshots'
       | 'completed'
       | 'error';
     level?: 'info' | 'success' | 'warn' | 'error';
@@ -274,14 +260,18 @@ export class ErpSyncService implements OnModuleInit, OnModuleDestroy {
     }
 
     if (params.tenantId) {
-      this.eventsGateway.emitToTenantAndSuperAdmins(params.tenantId, 'erp:sync_progress', {
-        tenantId: params.tenantId,
-        stage: params.stage,
-        level,
-        message: params.message,
-        progress: params.progress,
-        timestamp: new Date().toISOString(),
-      });
+      this.eventsGateway.emitToTenantAndSuperAdmins(
+        params.tenantId,
+        'erp:sync_progress',
+        {
+          tenantId: params.tenantId,
+          stage: params.stage,
+          level,
+          message: params.message,
+          progress: params.progress,
+          timestamp: new Date().toISOString(),
+        },
+      );
     }
   }
 
@@ -330,97 +320,24 @@ export class ErpSyncService implements OnModuleInit, OnModuleDestroy {
     });
   }
 
-  private async buildHeaders(
-    integration: {
-      baseUrl: string | null;
-      authType: ErpAuthType;
-      apiKey: string | null;
-      apiKeyHeader: string;
-      loginEndpoint: string | null;
-      username: string | null;
-      password: string | null;
-    },
-    tenantId?: string,
-  ): Promise<Record<string, string>> {
-    const headers: Record<string, string> = { Accept: 'application/json' };
-    if (!integration.baseUrl) {
-      throw new BadRequestException('Debes configurar la URL base del backend HelpCopies ERP primero');
+  /** URL y headers del ERP a partir de las variables de entorno; falla con un mensaje claro si falta alguna. */
+  private buildConnection(): {
+    baseUrl: string;
+    headers: Record<string, string>;
+  } {
+    const connection = readErpConnection();
+    if (!connection.baseUrl || !connection.apiKey) {
+      throw new BadRequestException(
+        `Falta configurar ${connection.missing.join(' y ')} en las variables de entorno del servidor de WhatsApp IA`,
+      );
     }
-
-    if (integration.authType === ErpAuthType.BEARER_TOKEN && integration.apiKey) {
-      headers.Authorization = `Bearer ${integration.apiKey}`;
-    } else if (integration.authType === ErpAuthType.API_KEY && integration.apiKey) {
-      headers[integration.apiKeyHeader || 'x-api-key'] = integration.apiKey;
-    } else if (integration.authType === ErpAuthType.LOGIN_CREDENTIALS) {
-      if (!integration.username || !integration.password) {
-        throw new BadRequestException('Faltan usuario o contraseña para autenticar contra HelpCopies ERP');
-      }
-      const loginUrl = joinErpUrl(integration.baseUrl, integration.loginEndpoint || '/auth/login');
-      this.reportSyncProgress({
-        tenantId,
-        stage: 'auth',
-        message: `Autenticando contra ${loginUrl}...`,
-        progress: 5,
-      });
-      try {
-        const authRes = await this.requestWithRateLimitRetry(
-          `Login (${loginUrl})`,
-          () =>
-            firstValueFrom(
-              this.httpService.post(loginUrl, {
-                username: integration.username,
-                password: integration.password,
-              }),
-            ),
-          4,
-          (warnMsg) =>
-            this.reportSyncProgress({
-              tenantId,
-              stage: 'auth',
-              level: 'warn',
-              message: warnMsg,
-              progress: 5,
-            }),
-        );
-        const token =
-          authRes.data?.access_token ||
-          authRes.data?.accessToken ||
-          authRes.data?.token ||
-          authRes.data?.jwt ||
-          authRes.data?.data?.access_token ||
-          authRes.data?.data?.accessToken ||
-          authRes.data?.data?.token;
-        if (!token) {
-          const erpMsg = authRes.data?.message ? ` (${authRes.data.message})` : '';
-          this.reportSyncProgress({
-            tenantId,
-            stage: 'error',
-            level: 'error',
-            message: `✖ Login sin token válido en ${loginUrl}${erpMsg}`,
-          });
-          throw new BadRequestException(`El login de HelpCopies ERP no devolvió un token válido${erpMsg}`);
-        }
-        this.reportSyncProgress({
-          tenantId,
-          stage: 'auth',
-          level: 'success',
-          message: `✔ Autenticación exitosa contra HelpCopies ERP.`,
-          progress: 10,
-        });
-        headers.Authorization = `Bearer ${token}`;
-      } catch (error: any) {
-        if (error instanceof BadRequestException) throw error;
-        this.reportSyncProgress({
-          tenantId,
-          stage: 'error',
-          level: 'error',
-          message: `✖ Error de autenticación en ${loginUrl}: ${this.extractErpErrorMessage(error)}`,
-        });
-        throw error;
-      }
-    }
-
-    return headers;
+    return {
+      baseUrl: connection.baseUrl,
+      headers: {
+        Accept: 'application/json',
+        [ERP_API_KEY_HEADER]: connection.apiKey,
+      },
+    };
   }
 
   private async probeEndpoint(
@@ -436,11 +353,15 @@ export class ErpSyncService implements OnModuleInit, OnModuleDestroy {
       );
       const unwrapped = unwrapErpCollection(response.data);
       const detected = unwrapped.total ?? unwrapped.items.length;
-      this.logger.log(`[HelpCopies ERP] ✔ ${label} conectado correctamente (${url}) -> ${detected} registros`);
+      this.logger.log(
+        `[HelpCopies ERP] ✔ ${label} conectado correctamente (${url}) -> ${detected} registros`,
+      );
       return { ok: true as const, detected, items: unwrapped.items, url };
     } catch (error: any) {
       const detail = this.extractErpErrorMessage(error);
-      this.logger.error(`[HelpCopies ERP] ✖ Falló conexión a ${label} (${url}): ${detail}`);
+      this.logger.error(
+        `[HelpCopies ERP] ✖ Falló conexión a ${label} (${url}): ${detail}`,
+      );
       return { ok: false as const, detail, url };
     }
   }
@@ -482,7 +403,11 @@ export class ErpSyncService implements OnModuleInit, OnModuleDestroy {
     };
 
     try {
-      emit(`Descargando ${label} desde ${firstUrl}...`, 'info', progressMeta?.startProgress);
+      emit(
+        `Descargando ${label} desde ${firstUrl}...`,
+        'info',
+        progressMeta?.startProgress,
+      );
       const firstRes = await this.requestWithRateLimitRetry(
         `${label} (pág. 1)`,
         () => firstValueFrom(this.httpService.get(firstUrl, { headers })),
@@ -508,7 +433,10 @@ export class ErpSyncService implements OnModuleInit, OnModuleDestroy {
       // Si /clients viene paginado ({ data, total }), recorremos las páginas siguientes con pausa anti-throttling
       const collected = [...firstUnwrapped.items];
       const pageSize = firstUnwrapped.items.length;
-      const totalPages = Math.min(Math.ceil(firstUnwrapped.total / pageSize), 100);
+      const totalPages = Math.min(
+        Math.ceil(firstUnwrapped.total / pageSize),
+        100,
+      );
       const separator = firstUrl.includes('?') ? '&' : '?';
 
       emit(
@@ -517,7 +445,8 @@ export class ErpSyncService implements OnModuleInit, OnModuleDestroy {
         progressMeta
           ? Math.round(
               progressMeta.startProgress +
-                ((progressMeta.endProgress - progressMeta.startProgress) * 1) / totalPages,
+                ((progressMeta.endProgress - progressMeta.startProgress) * 1) /
+                  totalPages,
             )
           : undefined,
       );
@@ -528,7 +457,9 @@ export class ErpSyncService implements OnModuleInit, OnModuleDestroy {
         const pageProgress = progressMeta
           ? Math.round(
               progressMeta.startProgress +
-                ((progressMeta.endProgress - progressMeta.startProgress) * page) / totalPages,
+                ((progressMeta.endProgress - progressMeta.startProgress) *
+                  page) /
+                  totalPages,
             )
           : undefined;
         const pageRes = await this.requestWithRateLimitRetry(
@@ -556,7 +487,10 @@ export class ErpSyncService implements OnModuleInit, OnModuleDestroy {
       return collected;
     } catch (error: any) {
       const detail = this.extractErpErrorMessage(error);
-      emit(`✖ No se pudieron obtener ${label} (${firstUrl}): ${detail}`, 'error');
+      emit(
+        `✖ No se pudieron obtener ${label} (${firstUrl}): ${detail}`,
+        'error',
+      );
       throw error;
     }
   }
@@ -606,7 +540,9 @@ export class ErpSyncService implements OnModuleInit, OnModuleDestroy {
     const phoneCollision = await this.prisma.customer.findUnique({
       where: { tenantId_phone: { tenantId, phone: mapped.phone } },
     });
-    const safePhone = phoneCollision ? `${mapped.phone}-${mapped.externalCode}` : mapped.phone;
+    const safePhone = phoneCollision
+      ? `${mapped.phone}-${mapped.externalCode}`
+      : mapped.phone;
 
     const created = await this.prisma.customer.create({
       data: {
@@ -627,37 +563,70 @@ export class ErpSyncService implements OnModuleInit, OnModuleDestroy {
     return 'created';
   }
 
-  async testConnection(tenantId: string) {
-    const integration = await this.prisma.erpIntegration.findUnique({ where: { tenantId } });
-    if (!integration?.baseUrl) {
-      this.logger.warn(
-        `[HelpCopies ERP] ✖ Prueba de conexión abortada (tenant ${tenantId}): URL base no configurada`,
-      );
-      throw new BadRequestException('Configura y guarda la URL del backend HelpCopies ERP antes de probar');
+  /**
+   * Guarda el tipo de contrato y la cobertura de cada equipo en `ErpMachineSnapshot`, con las mismas
+   * filas ya descargadas para los equipos. Si falla, la sincronización sigue y queda como PARTIAL.
+   */
+  private async saveMachineSnapshots(
+    tenantId: string,
+    rows: Record<string, unknown>[],
+    summary: {
+      snapshotsSaved: number;
+      snapshotsRemoved: number;
+      errors: string[];
+    },
+  ) {
+    try {
+      const result = await this.snapshotService.saveSnapshots(tenantId, rows, {
+        replaceMissing: true,
+      });
+      summary.snapshotsSaved = result.saved;
+      summary.snapshotsRemoved = result.removed;
+      this.reportSyncProgress({
+        tenantId,
+        stage: 'save_snapshots',
+        level: 'success',
+        message: `✔ Contratos y cobertura guardados: ${result.saved} equipos (${result.removed} dados de baja).`,
+        progress: 99,
+      });
+    } catch (error: any) {
+      const detail = this.extractErpErrorMessage(error);
+      summary.errors.push(`Contratos y cobertura: ${detail}`);
+      this.reportSyncProgress({
+        tenantId,
+        stage: 'save_snapshots',
+        level: 'warn',
+        message: `⚠ No se pudieron guardar contratos y cobertura: ${detail}`,
+        progress: 99,
+      });
     }
+  }
 
-    this.logger.log(`[HelpCopies ERP] Probando conexión con ${integration.baseUrl} (tenant ${tenantId})...`);
+  async testConnection(tenantId: string) {
+    const { baseUrl, headers } = this.buildConnection();
+    this.logger.log(
+      `[HelpCopies ERP] Probando conexión con ${baseUrl} (tenant ${tenantId})...`,
+    );
 
     try {
-      const headers = await this.buildHeaders(integration);
       const customersProbe = await this.probeEndpoint(
         'Clientes',
-        integration.baseUrl,
-        integration.customersEndpoint,
+        baseUrl,
+        ERP_SYNC_ENDPOINTS.customers,
         headers,
       );
       await this.sleep(250);
       const equipmentsProbe = await this.probeEndpoint(
         'Equipos',
-        integration.baseUrl,
-        integration.equipmentsEndpoint,
+        baseUrl,
+        ERP_SYNC_ENDPOINTS.equipments,
         headers,
       );
       await this.sleep(250);
       const problemsProbe = await this.probeEndpoint(
         'Problemas',
-        integration.baseUrl,
-        integration.problemsEndpoint,
+        baseUrl,
+        ERP_SYNC_ENDPOINTS.problems,
         headers,
       );
 
@@ -667,8 +636,15 @@ export class ErpSyncService implements OnModuleInit, OnModuleDestroy {
         !problemsProbe.ok ? `Problemas (${problemsProbe.detail})` : null,
       ].filter(Boolean);
 
-      if (failed.length > 0 || !customersProbe.ok || !equipmentsProbe.ok || !problemsProbe.ok) {
-        throw new BadRequestException(`No se pudo conectar con HelpCopies ERP: ${failed.join(' | ')}`);
+      if (
+        failed.length > 0 ||
+        !customersProbe.ok ||
+        !equipmentsProbe.ok ||
+        !problemsProbe.ok
+      ) {
+        throw new BadRequestException(
+          `No se pudo conectar con HelpCopies ERP: ${failed.join(' | ')}`,
+        );
       }
 
       this.logger.log(
@@ -678,7 +654,7 @@ export class ErpSyncService implements OnModuleInit, OnModuleDestroy {
       const detectedContractTypes = Array.from(
         new Set(
           equipmentsProbe.items
-            .map((row) => mapErpEquipment(row, 0)?.specifications)
+            .map((row) => mapErpMachineToEquipment(row)?.specifications)
             .filter(Boolean)
             .map((spec) => {
               const label = spec!.machineType || 'Sin tipo';
@@ -700,37 +676,48 @@ export class ErpSyncService implements OnModuleInit, OnModuleDestroy {
         problemsDetected: problemsProbe.detected,
         detectedContractTypes,
         sampleKeys: {
-          customer: customersProbe.items[0] ? Object.keys(customersProbe.items[0]).slice(0, 8) : [],
-          equipment: equipmentsProbe.items[0] ? Object.keys(equipmentsProbe.items[0]).slice(0, 8) : [],
-          problem: problemsProbe.items[0] ? Object.keys(problemsProbe.items[0]).slice(0, 8) : [],
+          customer: customersProbe.items[0]
+            ? Object.keys(customersProbe.items[0]).slice(0, 8)
+            : [],
+          equipment: equipmentsProbe.items[0]
+            ? Object.keys(equipmentsProbe.items[0]).slice(0, 8)
+            : [],
+          problem: problemsProbe.items[0]
+            ? Object.keys(problemsProbe.items[0]).slice(0, 8)
+            : [],
         },
       };
     } catch (error: any) {
       if (error instanceof BadRequestException) throw error;
       const detail = this.extractErpErrorMessage(error);
-      this.logger.error(`[HelpCopies ERP] ✖ No se pudo conectar con HelpCopies ERP (${integration.baseUrl}): ${detail}`);
-      throw new BadRequestException(`No se pudo conectar con HelpCopies ERP: ${detail}`);
+      this.logger.error(
+        `[HelpCopies ERP] ✖ No se pudo conectar con HelpCopies ERP (${baseUrl}): ${detail}`,
+      );
+      throw new BadRequestException(
+        `No se pudo conectar con HelpCopies ERP: ${detail}`,
+      );
     }
   }
 
   async syncTenantFromErp(tenantId: string, actorUserId?: string) {
     if (this.runningTenants.has(tenantId)) {
-      throw new BadRequestException('Ya hay una sincronización ERP en curso para esta empresa');
+      throw new BadRequestException(
+        'Ya hay una sincronización ERP en curso para esta empresa',
+      );
     }
 
-    const integration = await this.prisma.erpIntegration.findUnique({ where: { tenantId } });
-    if (!integration?.baseUrl) {
-      this.logger.warn(
-        `[HelpCopies ERP] ✖ Sincronización abortada (tenant ${tenantId}): URL o endpoints no configurados`,
-      );
-      throw new BadRequestException('Configura la URL y endpoints de HelpCopies ERP antes de sincronizar');
-    }
+    const { baseUrl, headers } = this.buildConnection();
+    const integration = await this.prisma.erpIntegration.upsert({
+      where: { tenantId },
+      update: {},
+      create: { tenantId },
+    });
 
     this.runningTenants.add(tenantId);
     this.reportSyncProgress({
       tenantId,
       stage: 'auth',
-      message: `Iniciando sincronización ERP desde ${integration.baseUrl}...`,
+      message: `Iniciando sincronización ERP desde ${baseUrl}...`,
       progress: 2,
     });
 
@@ -742,41 +729,58 @@ export class ErpSyncService implements OnModuleInit, OnModuleDestroy {
       equipmentsOrphan: 0,
       problemsCreated: 0,
       problemsUpdated: 0,
+      snapshotsSaved: 0,
+      snapshotsRemoved: 0,
       errors: [] as string[],
     };
 
     try {
-      const headers = await this.buildHeaders(integration, tenantId);
       const customersRaw = await this.fetchCollection(
         'Clientes',
-        integration.baseUrl,
-        integration.customersEndpoint,
+        baseUrl,
+        ERP_SYNC_ENDPOINTS.customers,
         headers,
         true,
-        { tenantId, stage: 'fetch_customers', startProgress: 12, endProgress: 35 },
+        {
+          tenantId,
+          stage: 'fetch_customers',
+          startProgress: 12,
+          endProgress: 35,
+        },
       );
       await this.sleep(350);
+      // Una sola descarga de equipos: alimenta la tabla de equipos y la de contratos y cobertura
       const equipmentsRaw = await this.fetchCollection(
         'Equipos',
-        integration.baseUrl,
-        integration.equipmentsEndpoint,
+        baseUrl,
+        ERP_SYNC_ENDPOINTS.equipments,
         headers,
-        false,
-        { tenantId, stage: 'fetch_equipments', startProgress: 36, endProgress: 48 },
+        true,
+        {
+          tenantId,
+          stage: 'fetch_equipments',
+          startProgress: 36,
+          endProgress: 48,
+        },
       );
       await this.sleep(350);
       const problemsRaw = await this.fetchCollection(
         'Problemas',
-        integration.baseUrl,
-        integration.problemsEndpoint,
+        baseUrl,
+        ERP_SYNC_ENDPOINTS.problems,
         headers,
         false,
-        { tenantId, stage: 'fetch_problems', startProgress: 49, endProgress: 56 },
+        {
+          tenantId,
+          stage: 'fetch_problems',
+          startProgress: 49,
+          endProgress: 56,
+        },
       );
 
       const customerIdByCode = new Map<string, string>();
 
-      // 1. Sincronizar Clientes (/clients -> { data, total })
+      // 1. Clientes (/integrations/whatsapp/clients -> { data, total })
       this.reportSyncProgress({
         tenantId,
         stage: 'save_customers',
@@ -784,7 +788,12 @@ export class ErpSyncService implements OnModuleInit, OnModuleDestroy {
         progress: 58,
       });
       for (let i = 0; i < customersRaw.length; i++) {
-        const res = await this.upsertCustomerRow(tenantId, customersRaw[i], i, customerIdByCode);
+        const res = await this.upsertCustomerRow(
+          tenantId,
+          customersRaw[i],
+          i,
+          customerIdByCode,
+        );
         if (res === 'created') summary.customersCreated++;
         else if (res === 'updated') summary.customersUpdated++;
 
@@ -806,7 +815,7 @@ export class ErpSyncService implements OnModuleInit, OnModuleDestroy {
         progress: 75,
       });
 
-      // 2. Sincronizar Máquinas (/machines -> array directo con codClient + model.brand + client)
+      // 2. Equipos (/integrations/whatsapp/machines, con cliente, tipo de contrato y cobertura)
       this.reportSyncProgress({
         tenantId,
         stage: 'save_equipments',
@@ -814,17 +823,22 @@ export class ErpSyncService implements OnModuleInit, OnModuleDestroy {
         progress: 76,
       });
       for (let i = 0; i < equipmentsRaw.length; i++) {
-        const mapped = mapErpEquipment(equipmentsRaw[i], i);
+        const mapped = mapErpMachineToEquipment(equipmentsRaw[i]);
         if (!mapped) continue;
 
         const codeKey = normalizeClientCodeKey(mapped.clientCode);
-        let customerId = customerIdByCode.get(mapped.clientCode) || customerIdByCode.get(codeKey);
+        let customerId =
+          customerIdByCode.get(mapped.clientCode) ||
+          customerIdByCode.get(codeKey);
 
         if (!customerId) {
           const fallbackCustomer = await this.prisma.customer.findFirst({
             where: {
               tenantId,
-              OR: [{ externalCode: mapped.clientCode }, { externalCode: codeKey }],
+              OR: [
+                { externalCode: mapped.clientCode },
+                { externalCode: codeKey },
+              ],
             },
             select: { id: true },
           });
@@ -833,10 +847,17 @@ export class ErpSyncService implements OnModuleInit, OnModuleDestroy {
 
         // Si la máquina trae el objeto `client` enriquecido desde Tango y no estaba guardado aún, lo sincronizamos
         if (!customerId && mapped.embeddedClient) {
-          const res = await this.upsertCustomerRow(tenantId, mapped.embeddedClient, i, customerIdByCode);
+          const res = await this.upsertCustomerRow(
+            tenantId,
+            mapped.embeddedClient,
+            i,
+            customerIdByCode,
+          );
           if (res === 'created') summary.customersCreated++;
           else if (res === 'updated') summary.customersUpdated++;
-          customerId = customerIdByCode.get(mapped.clientCode) || customerIdByCode.get(codeKey);
+          customerId =
+            customerIdByCode.get(mapped.clientCode) ||
+            customerIdByCode.get(codeKey);
         }
 
         if (!customerId) {
@@ -849,7 +870,9 @@ export class ErpSyncService implements OnModuleInit, OnModuleDestroy {
             tenantId,
             OR: [
               { externalCode: mapped.externalCode },
-              ...(mapped.serialNumber ? [{ serialNumber: mapped.serialNumber }] : []),
+              ...(mapped.serialNumber
+                ? [{ serialNumber: mapped.serialNumber }]
+                : []),
             ],
           },
         });
@@ -908,7 +931,7 @@ export class ErpSyncService implements OnModuleInit, OnModuleDestroy {
         progress: 91,
       });
 
-      // 3. Sincronizar Catálogo de Problemas (/problems -> array directo con id, description, status)
+      // 3. Catálogo de problemas (/integrations/whatsapp/problems)
       this.reportSyncProgress({
         tenantId,
         stage: 'save_problems',
@@ -923,7 +946,9 @@ export class ErpSyncService implements OnModuleInit, OnModuleDestroy {
           where: {
             tenantId,
             OR: [
-              ...(mapped.externalCode ? [{ externalCode: mapped.externalCode }] : []),
+              ...(mapped.externalCode
+                ? [{ externalCode: mapped.externalCode }]
+                : []),
               { name: mapped.name },
             ],
           },
@@ -958,11 +983,17 @@ export class ErpSyncService implements OnModuleInit, OnModuleDestroy {
         }
       }
 
+      // 4. Tipo de contrato y cobertura de cada equipo (mismas filas del paso 2)
+      await this.saveMachineSnapshots(tenantId, equipmentsRaw, summary);
+
       await this.prisma.erpIntegration.update({
         where: { tenantId },
         data: {
           lastSyncAt: new Date(),
-          lastSyncStatus: summary.equipmentsOrphan > 0 ? 'PARTIAL' : 'SUCCESS',
+          lastSyncStatus:
+            summary.equipmentsOrphan > 0 || summary.errors.length > 0
+              ? 'PARTIAL'
+              : 'SUCCESS',
           lastSyncSummary: summary as unknown as Prisma.InputJsonValue,
         },
       });
@@ -988,7 +1019,7 @@ export class ErpSyncService implements OnModuleInit, OnModuleDestroy {
         tenantId,
         stage: 'completed',
         level: 'success',
-        message: `✔ Sincronización completada | Clientes: +${summary.customersCreated}/~${summary.customersUpdated} | Equipos: +${summary.equipmentsCreated}/~${summary.equipmentsUpdated} (sin cliente: ${summary.equipmentsOrphan}) | Problemas: +${summary.problemsCreated}/~${summary.problemsUpdated}`,
+        message: `✔ Sincronización completada | Clientes: +${summary.customersCreated}/~${summary.customersUpdated} | Equipos: +${summary.equipmentsCreated}/~${summary.equipmentsUpdated} (sin cliente: ${summary.equipmentsOrphan}) | Problemas: +${summary.problemsCreated}/~${summary.problemsUpdated} | Contratos y cobertura: ${summary.snapshotsSaved} equipos`,
         progress: 100,
       });
 
@@ -1013,7 +1044,9 @@ export class ErpSyncService implements OnModuleInit, OnModuleDestroy {
         },
       });
 
-      throw new BadRequestException(`Fallo en la sincronización ERP: ${detail}`);
+      throw new BadRequestException(
+        `Fallo en la sincronización ERP: ${detail}`,
+      );
     } finally {
       this.runningTenants.delete(tenantId);
     }

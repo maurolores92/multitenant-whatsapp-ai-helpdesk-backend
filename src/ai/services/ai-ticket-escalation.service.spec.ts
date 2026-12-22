@@ -40,6 +40,10 @@ describe('AiTicketEscalationService', () => {
       },
       equipment: {
         findFirst: jest.fn().mockResolvedValue(equipment),
+        findMany: jest.fn().mockResolvedValue([]),
+      },
+      erpMachineSnapshot: {
+        findMany: jest.fn().mockResolvedValue([]),
       },
       ticket: {
         findFirst: jest.fn().mockResolvedValue(null),
@@ -136,7 +140,8 @@ describe('AiTicketEscalationService', () => {
       'conv-1',
       expect.objectContaining({
         type: 'ticket.escalated',
-        title: 'Ticket #0001 – Cliente No Registrado creado por IA (Visita Presencial en Local)',
+        title:
+          'Ticket #0001 – Cliente No Registrado creado por IA (Visita Presencial en Local)',
       }),
     );
   });

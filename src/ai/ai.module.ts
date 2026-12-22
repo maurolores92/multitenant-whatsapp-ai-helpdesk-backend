@@ -7,7 +7,12 @@ import { WhatsAppModule } from '../whatsapp/whatsapp.module';
 
 @Module({
   imports: [forwardRef(() => WhatsAppModule)],
-  providers: [AiSupportService, ModuleHandoffService, AiTicketEscalationService, BotReplySenderService],
+  providers: [
+    AiSupportService,
+    ModuleHandoffService,
+    AiTicketEscalationService,
+    BotReplySenderService,
+  ],
   exports: [AiSupportService],
 })
 export class AiModule {}

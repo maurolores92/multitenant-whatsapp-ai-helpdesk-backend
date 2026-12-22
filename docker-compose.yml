@@ -28,6 +28,8 @@ services:
       AI_PROVIDER: ${AI_PROVIDER:-gemini}
       GEMINI_MODEL: ${GEMINI_MODEL:-gemini-3.8-flash}
       GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+      ERP_BASE_URL: ${ERP_BASE_URL:-}
+      ERP_SYNC_API_KEY: ${ERP_SYNC_API_KEY:-}
     expose:
       - "${PORT:-5000}"
     networks:

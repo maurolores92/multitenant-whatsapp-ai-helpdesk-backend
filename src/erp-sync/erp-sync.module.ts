@@ -6,6 +6,7 @@ import { Module } from '@nestjs/common';
 import { HttpModule } from '@nestjs/axios';
 import { ErpSyncService } from './erp-sync.service';
 import { ErpSyncController } from './erp-sync.controller';
+import { ErpMachineSnapshotService } from './services/erp-machine-snapshot.service';
 
 const coolifyProxyDomains = new Set(
   (process.env.ERP_PROXY_DOMAINS || 'api.helpcopies.com')
@@ -44,7 +45,7 @@ const erpDnsLookup: LookupFunction = (hostname, options, callback) => {
     }),
   ],
   controllers: [ErpSyncController],
-  providers: [ErpSyncService],
+  providers: [ErpSyncService, ErpMachineSnapshotService],
   exports: [ErpSyncService],
 })
 export class ErpSyncModule {}

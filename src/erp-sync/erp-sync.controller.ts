@@ -36,7 +36,10 @@ export class ErpSyncController {
   }
 
   @Get('config')
-  async getConfig(@Param('tenantId') tenantId: string, @CurrentUser() user: any) {
+  async getConfig(
+    @Param('tenantId') tenantId: string,
+    @CurrentUser() user: any,
+  ) {
     this.assertCanAccessTenant(user, tenantId);
     return this.erpSyncService.getConfig(tenantId);
   }
@@ -52,13 +55,19 @@ export class ErpSyncController {
   }
 
   @Get('problems')
-  async getProblems(@Param('tenantId') tenantId: string, @CurrentUser() user: any) {
+  async getProblems(
+    @Param('tenantId') tenantId: string,
+    @CurrentUser() user: any,
+  ) {
     this.assertCanAccessTenant(user, tenantId);
     return this.erpSyncService.getProblems(tenantId);
   }
 
   @Post('test-connection')
-  async testConnection(@Param('tenantId') tenantId: string, @CurrentUser() user: any) {
+  async testConnection(
+    @Param('tenantId') tenantId: string,
+    @CurrentUser() user: any,
+  ) {
     this.assertCanAccessTenant(user, tenantId);
     return this.erpSyncService.testConnection(tenantId);
   }

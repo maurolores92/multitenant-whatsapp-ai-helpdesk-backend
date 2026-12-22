@@ -20,6 +20,7 @@ import {
 } from '@google/genai';
 import type { PrismaService } from '../prisma/prisma.service';
 import { buildBusinessScopePolicy } from './business-scope.policy';
+import { describeSnapshotCoverage } from './contract-coverage.context';
 
 const RULE_CATEGORY_LABEL: Record<AiRuleCategory, string> = {
   TONE: 'Tono y Estilo',
@@ -33,8 +34,14 @@ export interface TenantAiPromptContext {
   aiSystemPrompt?: string | null;
   aiRules: Pick<AiRule, 'category' | 'title' | 'instruction'>[];
   aiKnowledgeItems: Pick<AiKnowledgeItem, 'question' | 'answer'>[];
-  aiTrainingExamples: Pick<AiTrainingExample, 'customerInput' | 'idealResponse'>[];
-  problemTypes?: Pick<ProblemType, 'id' | 'name' | 'description' | 'defaultReason' | 'defaultServiceType'>[];
+  aiTrainingExamples: Pick<
+    AiTrainingExample,
+    'customerInput' | 'idealResponse'
+  >[];
+  problemTypes?: Pick<
+    ProblemType,
+    'id' | 'name' | 'description' | 'defaultReason' | 'defaultServiceType'
+  >[];
 }
 
 /**
@@ -73,8 +80,14 @@ export function buildTenantAiSystemInstructions(
           .sort((a, b) => {
             const textA = `${a.question} ${a.answer}`.toLowerCase();
             const textB = `${b.question} ${b.answer}`.toLowerCase();
-            const scoreA = tokens.reduce((acc, tk) => (textA.includes(tk) ? acc + 1 : acc), 0);
-            const scoreB = tokens.reduce((acc, tk) => (textB.includes(tk) ? acc + 1 : acc), 0);
+            const scoreA = tokens.reduce(
+              (acc, tk) => (textA.includes(tk) ? acc + 1 : acc),
+              0,
+            );
+            const scoreB = tokens.reduce(
+              (acc, tk) => (textB.includes(tk) ? acc + 1 : acc),
+              0,
+            );
             return scoreB - scoreA;
           })
           .slice(0, 15);
@@ -82,13 +95,16 @@ export function buildTenantAiSystemInstructions(
         selectedKb = selectedKb.slice(0, 15);
       }
     }
-    const kbLines = selectedKb.map((kb) => `P: ${kb.question}\nR: ${kb.answer}`);
+    const kbLines = selectedKb.map(
+      (kb) => `P: ${kb.question}\nR: ${kb.answer}`,
+    );
     sections.push(`BASE DE CONOCIMIENTOS OFICIAL:\n${kbLines.join('\n')}`);
   }
 
   if (tenant.aiTrainingExamples.length > 0) {
     const exLines = tenant.aiTrainingExamples.map(
-      (ex) => `Cliente: "${ex.customerInput}" ➔ Asistente: "${ex.idealResponse}"`,
+      (ex) =>
+        `Cliente: "${ex.customerInput}" ➔ Asistente: "${ex.idealResponse}"`,
     );
     sections.push(`EJEMPLOS DE RESPUESTAS APROBADAS:\n${exLines.join('\n')}`);
   }
@@ -127,6 +143,8 @@ export function buildCustomerConversationContext(params: {
     machineType?: string | null;
     hasContract?: boolean | null;
     includeToner?: boolean | null;
+    /** Contrato y cobertura según el ERP (ver contract-coverage.context). Reemplaza machineType/includeToner. */
+    contractSummary?: string | null;
     customerCompanyName?: string | null;
     customerName?: string | null;
     activeTickets?: Array<{
@@ -138,10 +156,20 @@ export function buildCustomerConversationContext(params: {
   }>;
   /** Estado de los casos ya generados por el contacto (ver ticket-follow-up.context). */
   followUpContext?: string;
+  /** Contratos de todos los equipos del cliente registrado (ver buildCustomerCoverageProfile). */
+  customerCoverageProfile?: string | null;
   recentMessages: Pick<Message, 'senderType' | 'content'>[];
   latestMessage: string;
 }): string {
-  const { customerName, customerExternalCode, equipments, followUpContext, recentMessages, latestMessage } = params;
+  const {
+    customerName,
+    customerExternalCode,
+    equipments,
+    followUpContext,
+    customerCoverageProfile,
+    recentMessages,
+    latestMessage,
+  } = params;
 
   const eqText =
     equipments.length > 0
@@ -153,22 +181,28 @@ export function buildCustomerConversationContext(params: {
                     .map(
                       (t) =>
                         `[existingTicketId="${t.ticketId}", status="${t.status}", title="${t.title}"${
-                          t.summary ? `, resumen="${t.summary.slice(0, 180)}"` : ''
+                          t.summary
+                            ? `, resumen="${t.summary.slice(0, 180)}"`
+                            : ''
                         }]`,
                     )
                     .join(' | ')}`
                 : '\n  -> Sin tickets abiertos actualmente para este equipo.';
 
-            const contractParts = [
-              eq.machineType ? `Contrato/Tipo: ${eq.machineType}` : null,
-              typeof eq.includeToner === 'boolean'
-                ? `Incluye tóner: ${eq.includeToner ? 'SÍ' : 'NO'}`
-                : null,
-              typeof eq.hasContract === 'boolean'
-                ? `Tiene contrato: ${eq.hasContract ? 'SÍ' : 'NO'}`
-                : null,
-            ].filter(Boolean);
-            const contractInfo = contractParts.length > 0 ? `, ${contractParts.join(', ')}` : '';
+            const contractParts = eq.contractSummary
+              ? [eq.contractSummary]
+              : [
+                  eq.machineType ? `Contrato/Tipo: ${eq.machineType}` : null,
+                  typeof eq.includeToner === 'boolean'
+                    ? `Incluye tóner: ${eq.includeToner ? 'SÍ' : 'NO'}`
+                    : null,
+                  typeof eq.hasContract === 'boolean'
+                    ? `Tiene contrato: ${eq.hasContract ? 'SÍ' : 'NO'}`
+                    : null,
+                ];
+            const contractInfo = contractParts.some(Boolean)
+              ? `, ${contractParts.filter(Boolean).join(', ')}`
+              : '';
 
             return `- [ID: ${eq.id}] ${eq.name} (N°/Cod. máquina: ${eq.internalCode || eq.externalCode || 'N/A'}, codClient: ${eq.codClient || eq.clientCode || 'N/A'}, Cliente dueño: ${eq.customerCompanyName || eq.customerName || 'N/A'}, Marca: ${eq.brand || 'N/A'}, Modelo: ${eq.model || 'N/A'}, S/N: ${eq.serialNumber || 'N/A'}${contractInfo})${openTicketsLine}`;
           })
@@ -194,8 +228,11 @@ export function buildCustomerConversationContext(params: {
     minute: '2-digit',
     hour12: false,
   }).formatToParts(now);
-  const weekdayPart = argDateParts.find((p) => p.type === 'weekday')?.value || '';
-  const hourNum = Number(argDateParts.find((p) => p.type === 'hour')?.value ?? 12);
+  const weekdayPart =
+    argDateParts.find((p) => p.type === 'weekday')?.value || '';
+  const hourNum = Number(
+    argDateParts.find((p) => p.type === 'hour')?.value ?? 12,
+  );
   const isWeekday = !['Sat', 'Sun'].includes(weekdayPart);
   const isBusinessHours = isWeekday && hourNum >= 8 && hourNum < 18;
   const formattedArgNow = new Intl.DateTimeFormat('es-AR', {
@@ -216,9 +253,14 @@ export function buildCustomerConversationContext(params: {
   return [
     `FECHA Y HORA ACTUAL (Argentina): ${formattedArgNow} hs — ${isBusinessHours ? 'EN HORARIO LABORAL (L-V 08:00 a 18:00 hs)' : 'FUERA DE HORARIO LABORAL'}`,
     `CONTACTO EN CHAT: ${clientHeader}`,
+    customerCoverageProfile
+      ? `CONTRATOS DEL CLIENTE (todos sus equipos):\n${customerCoverageProfile}`
+      : '',
     `EQUIPOS ASOCIADOS:\n${eqText}`,
     followUpContext || '',
-    historyLines.length > 0 ? `HISTORIAL RECIENTE DE LA CONVERSACIÓN:\n${historyLines.join('\n')}` : '',
+    historyLines.length > 0
+      ? `HISTORIAL RECIENTE DE LA CONVERSACIÓN:\n${historyLines.join('\n')}`
+      : '',
     `ÚLTIMO MENSAJE DEL CLIENTE:\n"${latestMessage}"`,
   ]
     .filter(Boolean)
@@ -249,7 +291,10 @@ export function parseEscalationOutput(rawText: string): {
       escalationPayload: JSON.parse(cleanJson),
     };
   } catch {
-    return { replyText: replyPart.trim() || rawText.trim(), escalationPayload: null };
+    return {
+      replyText: replyPart.trim() || rawText.trim(),
+      escalationPayload: null,
+    };
   }
 }
 
@@ -307,7 +352,9 @@ export async function callGeminiWithRetry<T>(
       if (!isTransientGeminiError(err) || attempt === maxRetries) {
         throw err;
       }
-      await new Promise((resolve) => setTimeout(resolve, baseDelayMs * (attempt + 1)));
+      await new Promise((resolve) =>
+        setTimeout(resolve, baseDelayMs * (attempt + 1)),
+      );
     }
   }
   throw lastError;
@@ -355,6 +402,8 @@ export async function findEquipmentAndClientByCode(
     includeToner: boolean | null;
     includeParts: boolean | null;
     includeTechnicalService: boolean | null;
+    /** Contrato y cobertura según el snapshot del ERP (null si el equipo aún no tiene snapshot). */
+    contractSummary: string | null;
     customer: {
       customerId: string;
       externalCode: string | null;
@@ -389,12 +438,19 @@ export async function findEquipmentAndClientByCode(
         { specifications: { path: ['internalCode'], equals: clean } },
         { specifications: { path: ['internalCode'], equals: strippedZeros } },
         ...(numericCandidate !== null
-          ? [{ specifications: { path: ['internalCode'], equals: numericCandidate } }]
+          ? [
+              {
+                specifications: {
+                  path: ['internalCode'],
+                  equals: numericCandidate,
+                },
+              },
+            ]
           : []),
         { name: { contains: `(Int. ${clean})`, mode: 'insensitive' } },
       ],
     },
-    include: { customer: true },
+    include: { customer: true, snapshot: true },
     take: 5,
   });
 
@@ -412,13 +468,20 @@ export async function findEquipmentAndClientByCode(
           { specifications: { path: ['erpId'], equals: clean } },
           ...(numericCandidate !== null
             ? [
-                { specifications: { path: ['erpId'], equals: numericCandidate } },
-                { specifications: { path: ['legacyMachineId'], equals: numericCandidate } },
+                {
+                  specifications: { path: ['erpId'], equals: numericCandidate },
+                },
+                {
+                  specifications: {
+                    path: ['legacyMachineId'],
+                    equals: numericCandidate,
+                  },
+                },
               ]
             : []),
         ],
       },
-      include: { customer: true },
+      include: { customer: true, snapshot: true },
       take: 5,
     });
   }
@@ -426,7 +489,10 @@ export async function findEquipmentAndClientByCode(
   const matches = await Promise.all(
     equipments.map(async (eq) => {
       let resolvedCustomer = eq.customer;
-      if ((!resolvedCustomer || !resolvedCustomer.externalCode) && eq.clientCode) {
+      if (
+        (!resolvedCustomer || !resolvedCustomer.externalCode) &&
+        eq.clientCode
+      ) {
         const cleanCod = eq.clientCode.trim();
         const strippedCod = cleanCod.replace(/^0+/, '') || cleanCod;
         const byCod = await prisma.customer.findFirst({
@@ -440,10 +506,11 @@ export async function findEquipmentAndClientByCode(
         }
       }
 
-      const specs = (eq.specifications && typeof eq.specifications === 'object' ? eq.specifications : {}) as Record<
-        string,
-        any
-      >;
+      const specs = (
+        eq.specifications && typeof eq.specifications === 'object'
+          ? eq.specifications
+          : {}
+      ) as Record<string, any>;
 
       const activeTickets = await prisma.ticket.findMany({
         where: {
@@ -475,12 +542,21 @@ export async function findEquipmentAndClientByCode(
         serialNumber: eq.serialNumber,
         status: eq.status,
         codClient: eq.clientCode || resolvedCustomer?.externalCode || null,
-        machineType: typeof specs.machineType === 'string' ? specs.machineType : null,
-        hasContract: typeof specs.hasContract === 'boolean' ? specs.hasContract : null,
-        includeToner: typeof specs.includeToner === 'boolean' ? specs.includeToner : null,
-        includeParts: typeof specs.includeParts === 'boolean' ? specs.includeParts : null,
+        machineType:
+          typeof specs.machineType === 'string' ? specs.machineType : null,
+        hasContract:
+          typeof specs.hasContract === 'boolean' ? specs.hasContract : null,
+        includeToner:
+          typeof specs.includeToner === 'boolean' ? specs.includeToner : null,
+        includeParts:
+          typeof specs.includeParts === 'boolean' ? specs.includeParts : null,
         includeTechnicalService:
-          typeof specs.includeTechnicalService === 'boolean' ? specs.includeTechnicalService : null,
+          typeof specs.includeTechnicalService === 'boolean'
+            ? specs.includeTechnicalService
+            : null,
+        contractSummary: eq.snapshot
+          ? describeSnapshotCoverage(eq.snapshot)
+          : null,
         customer: resolvedCustomer
           ? {
               customerId: resolvedCustomer.id,
@@ -536,7 +612,9 @@ export async function prelookupEquipmentsFromTexts(
   }
 
   const results = await Promise.all(
-    candidates.map((code) => findEquipmentAndClientByCode(prisma, tenantId, code)),
+    candidates.map((code) =>
+      findEquipmentAndClientByCode(prisma, tenantId, code),
+    ),
   );
 
   const byId = new Map<string, (typeof results)[number]['matches'][number]>();
@@ -561,7 +639,11 @@ export interface ImageInlineInput {
  */
 export function extractImagePartsFromMessages(
   messages: Array<{ mediaUrl?: string | null; mediaType?: string | null }>,
-  extraImages: Array<{ dataUrl?: string | null; base64?: string | null; mimeType?: string | null }> = [],
+  extraImages: Array<{
+    dataUrl?: string | null;
+    base64?: string | null;
+    mimeType?: string | null;
+  }> = [],
 ): ImageInlineInput[] {
   const parts: ImageInlineInput[] = [];
 
@@ -646,7 +728,12 @@ export async function generateGeminiWithEquipmentTools(params: {
         },
       });
     } catch (err: any) {
-      if (err?.status === 400 || String(err?.message || '').toLowerCase().includes('thinking')) {
+      if (
+        err?.status === 400 ||
+        String(err?.message || '')
+          .toLowerCase()
+          .includes('thinking')
+      ) {
         return client.models.generateContent({
           model,
           contents,
@@ -662,7 +749,10 @@ export async function generateGeminiWithEquipmentTools(params: {
   };
 
   for (let round = 0; round < 3; round++) {
-    const { result: response, modelUsed } = await generateGeminiWithFallback(preferredModel, callModel);
+    const { result: response, modelUsed } = await generateGeminiWithFallback(
+      preferredModel,
+      callModel,
+    );
     lastModelUsed = modelUsed;
 
     const functionCalls = response.functionCalls;
@@ -684,7 +774,11 @@ export async function generateGeminiWithEquipmentTools(params: {
     for (const call of functionCalls) {
       if (call.name === 'buscar_equipo_por_id') {
         const codigo = String(call.args?.codigoEquipo || '');
-        const lookup = await findEquipmentAndClientByCode(prisma, tenantId, codigo);
+        const lookup = await findEquipmentAndClientByCode(
+          prisma,
+          tenantId,
+          codigo,
+        );
         if (lookup.matches.length === 1) {
           matchedEquipmentId = lookup.matches[0].equipmentId;
           matchedCustomerId = lookup.matches[0].customer?.customerId;
@@ -728,13 +822,24 @@ export async function generateGeminiWithFallback<T>(
   invoke: (model: string) => Promise<T>,
 ): Promise<{ result: T; modelUsed: string }> {
   try {
-    const result = await callGeminiWithRetry(() => invoke(primaryModel), 1, 1000);
+    const result = await callGeminiWithRetry(
+      () => invoke(primaryModel),
+      1,
+      1000,
+    );
     return { result, modelUsed: primaryModel };
   } catch (err: any) {
-    if (!isTransientGeminiError(err) || primaryModel === FALLBACK_GEMINI_MODEL) {
+    if (
+      !isTransientGeminiError(err) ||
+      primaryModel === FALLBACK_GEMINI_MODEL
+    ) {
       throw err;
     }
-    const result = await callGeminiWithRetry(() => invoke(FALLBACK_GEMINI_MODEL), 1, 1000);
+    const result = await callGeminiWithRetry(
+      () => invoke(FALLBACK_GEMINI_MODEL),
+      1,
+      1000,
+    );
     return { result, modelUsed: FALLBACK_GEMINI_MODEL };
   }
 }

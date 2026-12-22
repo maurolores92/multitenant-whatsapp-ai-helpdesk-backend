@@ -27,14 +27,24 @@ import { resolveTenantAgent } from '../agents/agents.helper';
 import { hasConversationMemory } from '../agents/conversation-memory.policy';
 import { usesTechnicalSupportTools } from './technical-support-tools.policy';
 import { canSendAiReply } from './ai-reply.policy';
-import { buildFollowUpContext, findFollowUpTickets } from './ticket-follow-up.context';
+import {
+  buildFollowUpContext,
+  findFollowUpTickets,
+} from './ticket-follow-up.context';
 import { ModuleHandoffService } from './module-handoff.service';
-import { buildModuleConversationContext, generateModuleAiReply } from './module-ai.helper';
+import {
+  buildModuleConversationContext,
+  generateModuleAiReply,
+} from './module-ai.helper';
 import { EscalationPayloadData } from './ai-escalation.types';
-import { parseReportedEquipment, parseUnregisteredCustomerData } from './unregistered-customer.policy';
+import {
+  parseReportedEquipment,
+  parseUnregisteredCustomerData,
+} from './unregistered-customer.policy';
 import { AiTicketEscalationService } from './services/ai-ticket-escalation.service';
+import { SUPPLY_ITEMS } from './ticket-category.policy';
+import { buildCustomerCoverageProfile } from './contract-coverage.context';
 import { BotReplySenderService } from './services/bot-reply-sender.service';
-
 
 interface PreparedCustomerReply {
   tenantId: string;
@@ -85,7 +95,9 @@ export class AiSupportService implements OnModuleDestroy {
     if (existing) {
       clearTimeout(existing.timer);
       this.pendingReplies.delete(conversationId);
-      this.logger.log(`Envío IA pendiente cancelado para conversación ${conversationId}`);
+      this.logger.log(
+        `Envío IA pendiente cancelado para conversación ${conversationId}`,
+      );
     }
   }
 
@@ -101,9 +113,13 @@ export class AiSupportService implements OnModuleDestroy {
     messageText: string;
   }) {
     const { tenantId, agentId, conversationId } = params;
-    const resolvedAgent = await resolveTenantAgent(this.prisma, tenantId, { agentId });
+    const resolvedAgent = await resolveTenantAgent(this.prisma, tenantId, {
+      agentId,
+    });
     const hasMemory = hasConversationMemory(resolvedAgent?.area);
-    const delaySeconds = hasMemory ? (resolvedAgent?.aiResponseDelaySeconds ?? 60) : 0;
+    const delaySeconds = hasMemory
+      ? (resolvedAgent?.aiResponseDelaySeconds ?? 60)
+      : 0;
 
     if (delaySeconds <= 0) {
       return this.processCustomerMessage(params);
@@ -183,9 +199,12 @@ export class AiSupportService implements OnModuleDestroy {
     customerId: string;
     messageText: string;
   }): Promise<PreparedCustomerReply | null> {
-    const { tenantId, agentId, conversationId, customerId, messageText } = params;
+    const { tenantId, agentId, conversationId, customerId, messageText } =
+      params;
 
-    const resolvedAgent = await resolveTenantAgent(this.prisma, tenantId, { agentId });
+    const resolvedAgent = await resolveTenantAgent(this.prisma, tenantId, {
+      agentId,
+    });
     const hasMemory = hasConversationMemory(resolvedAgent?.area);
     const isTechnical = usesTechnicalSupportTools(resolvedAgent?.area);
     const contextHours = resolvedAgent?.aiContextHours ?? 24;
@@ -193,41 +212,48 @@ export class AiSupportService implements OnModuleDestroy {
       ? new Date(Date.now() - contextHours * 60 * 60 * 1000)
       : undefined;
 
-    const [customer, tenant, agentWithTraining, recentMessages] = await Promise.all([
-      this.prisma.customer.findUnique({
-        where: { id: customerId },
-        include: { equipments: isTechnical },
-      }),
-      this.prisma.tenant.findUnique({
-        where: { id: tenantId },
-        include: {
-          aiRules: { where: { isActive: true }, orderBy: { priority: 'asc' } },
-          aiKnowledgeItems: { where: { isActive: true } },
-          aiTrainingExamples: { where: { isApproved: true }, take: 5 },
-          problemTypes: isTechnical
-            ? { where: { isActive: true }, orderBy: { name: 'asc' } }
-            : false,
-        },
-      }),
-      resolvedAgent
-        ? this.prisma.whatsAppAgent.findUnique({
-            where: { id: resolvedAgent.id },
-            include: {
-              aiRules: { where: { isActive: true }, orderBy: { priority: 'asc' } },
-              aiKnowledgeItems: { where: { isActive: true } },
-              aiTrainingExamples: { where: { isApproved: true }, take: 5 },
+    const [customer, tenant, agentWithTraining, recentMessages] =
+      await Promise.all([
+        this.prisma.customer.findUnique({
+          where: { id: customerId },
+          include: { equipments: isTechnical },
+        }),
+        this.prisma.tenant.findUnique({
+          where: { id: tenantId },
+          include: {
+            aiRules: {
+              where: { isActive: true },
+              orderBy: { priority: 'asc' },
             },
-          })
-        : Promise.resolve(null),
-      this.prisma.message.findMany({
-        where: {
-          conversationId,
-          ...(messageSince ? { createdAt: { gte: messageSince } } : {}),
-        },
-        orderBy: { createdAt: 'desc' },
-        take: hasMemory ? 20 : 8,
-      }),
-    ]);
+            aiKnowledgeItems: { where: { isActive: true } },
+            aiTrainingExamples: { where: { isApproved: true }, take: 5 },
+            problemTypes: isTechnical
+              ? { where: { isActive: true }, orderBy: { name: 'asc' } }
+              : false,
+          },
+        }),
+        resolvedAgent
+          ? this.prisma.whatsAppAgent.findUnique({
+              where: { id: resolvedAgent.id },
+              include: {
+                aiRules: {
+                  where: { isActive: true },
+                  orderBy: { priority: 'asc' },
+                },
+                aiKnowledgeItems: { where: { isActive: true } },
+                aiTrainingExamples: { where: { isApproved: true }, take: 5 },
+              },
+            })
+          : Promise.resolve(null),
+        this.prisma.message.findMany({
+          where: {
+            conversationId,
+            ...(messageSince ? { createdAt: { gte: messageSince } } : {}),
+          },
+          orderBy: { createdAt: 'desc' },
+          take: hasMemory ? 20 : 8,
+        }),
+      ]);
 
     if (!customer || !tenant) return null;
 
@@ -239,8 +265,10 @@ export class AiSupportService implements OnModuleDestroy {
           aiEnabled: agentWithTraining.aiEnabled,
           geminiApiKey: agentWithTraining.geminiApiKey ?? tenant.geminiApiKey,
           geminiModel: agentWithTraining.geminiModel || tenant.geminiModel,
-          aiTemperature: agentWithTraining.aiTemperature ?? tenant.aiTemperature,
-          aiSystemPrompt: agentWithTraining.aiSystemPrompt ?? tenant.aiSystemPrompt,
+          aiTemperature:
+            agentWithTraining.aiTemperature ?? tenant.aiTemperature,
+          aiSystemPrompt:
+            agentWithTraining.aiSystemPrompt ?? tenant.aiSystemPrompt,
           aiRules: agentWithTraining.aiRules,
           aiKnowledgeItems: agentWithTraining.aiKnowledgeItems,
           aiTrainingExamples: agentWithTraining.aiTrainingExamples,
@@ -263,10 +291,15 @@ export class AiSupportService implements OnModuleDestroy {
         link: `/chat/${conversationId}`,
       });
 
-      await this.conversationEvents.emit(tenantId, conversationId, 'chat:conversation_updated', {
+      await this.conversationEvents.emit(
+        tenantId,
         conversationId,
-        status: ConversationStatus.WAITING_AGENT,
-      });
+        'chat:conversation_updated',
+        {
+          conversationId,
+          status: ConversationStatus.WAITING_AGENT,
+        },
+      );
       return null;
     }
 
@@ -283,19 +316,24 @@ export class AiSupportService implements OnModuleDestroy {
         tenantId,
         agentId: agentWithTraining?.id,
         conversationId,
-        customer: { id: customer.id, name: customer.name, phone: customer.phone },
+        customer: {
+          id: customer.id,
+          name: customer.name,
+          phone: customer.phone,
+        },
         replyText: moduleReply.replyText,
         shouldEscalate: false,
         handoffReason: moduleReply.handoffReason,
       };
     }
 
-    const { replyText, shouldEscalate, escalationData } = await this.runAiDiagnostic({
-      tenant: effectiveAi,
-      customer,
-      recentMessages: orderedHistory,
-      latestMessage: messageText,
-    });
+    const { replyText, shouldEscalate, escalationData } =
+      await this.runAiDiagnostic({
+        tenant: effectiveAi,
+        customer,
+        recentMessages: orderedHistory,
+        latestMessage: messageText,
+      });
 
     return {
       tenantId,
@@ -313,7 +351,15 @@ export class AiSupportService implements OnModuleDestroy {
   }
 
   private async dispatchPreparedReply(prepared: PreparedCustomerReply) {
-    const { tenantId, agentId, conversationId, customer, replyText, shouldEscalate, escalationData } = prepared;
+    const {
+      tenantId,
+      agentId,
+      conversationId,
+      customer,
+      replyText,
+      shouldEscalate,
+      escalationData,
+    } = prepared;
 
     if (prepared.handoffReason) {
       await this.moduleHandoff.handOffToHuman({
@@ -324,7 +370,12 @@ export class AiSupportService implements OnModuleDestroy {
       });
     }
 
-    if (escalationData && (shouldEscalate || escalationData.ticketAction === 'APPEND_NOTES' || escalationData.ticketAction === 'CREATE')) {
+    if (
+      escalationData &&
+      (shouldEscalate ||
+        escalationData.ticketAction === 'APPEND_NOTES' ||
+        escalationData.ticketAction === 'CREATE')
+    ) {
       await this.ticketEscalation.escalate({
         tenantId,
         agentId,
@@ -335,7 +386,13 @@ export class AiSupportService implements OnModuleDestroy {
       });
     }
 
-    return this.botReplySender.send({ tenantId, agentId, conversationId, customer, text: replyText });
+    return this.botReplySender.send({
+      tenantId,
+      agentId,
+      conversationId,
+      customer,
+      text: replyText,
+    });
   }
 
   /**
@@ -349,20 +406,33 @@ export class AiSupportService implements OnModuleDestroy {
     latestMessage: string;
   }): Promise<{ replyText: string; handoffReason: string | null }> {
     const { ai, contactName, recentMessages, latestMessage } = params;
-    const apiKey = ai.geminiApiKey?.trim() || this.configService.get<string>('GEMINI_API_KEY');
+    const apiKey =
+      ai.geminiApiKey?.trim() ||
+      this.configService.get<string>('GEMINI_API_KEY');
 
     if (apiKey && apiKey !== 'your-gemini-api-key') {
       try {
         const reply = await generateModuleAiReply({
           apiKey,
-          preferredModel: resolveGeminiModel(ai.geminiModel, this.configService.get<string>('GEMINI_MODEL')),
-          systemInstruction: buildTenantAiSystemInstructions(ai, { latestMessage }),
-          userContext: buildModuleConversationContext({ contactName, recentMessages, latestMessage }),
+          preferredModel: resolveGeminiModel(
+            ai.geminiModel,
+            this.configService.get<string>('GEMINI_MODEL'),
+          ),
+          systemInstruction: buildTenantAiSystemInstructions(ai, {
+            latestMessage,
+          }),
+          userContext: buildModuleConversationContext({
+            contactName,
+            recentMessages,
+            latestMessage,
+          }),
           temperature: ai.aiTemperature ?? 0.2,
         });
         if (reply.replyText) return reply;
       } catch (err: any) {
-        this.logger.error(`Error en Gemini API (módulo) para '${ai.name}': ${err.message}`);
+        this.logger.error(
+          `Error en Gemini API (módulo) para '${ai.name}': ${err.message}`,
+        );
       }
     }
 
@@ -387,7 +457,9 @@ export class AiSupportService implements OnModuleDestroy {
   }> {
     const { tenant, customer, recentMessages, latestMessage } = params;
 
-    const apiKey = tenant.geminiApiKey?.trim() || this.configService.get<string>('GEMINI_API_KEY');
+    const apiKey =
+      tenant.geminiApiKey?.trim() ||
+      this.configService.get<string>('GEMINI_API_KEY');
     const geminiModel = resolveGeminiModel(
       tenant.geminiModel,
       this.configService.get<string>('GEMINI_MODEL'),
@@ -400,18 +472,36 @@ export class AiSupportService implements OnModuleDestroy {
           .filter((m) => m.senderType === SenderType.CUSTOMER)
           .slice(-3)
           .map((m) => m.content);
-        const prematched = await prelookupEquipmentsFromTexts(this.prisma, tenant.id, [
-          latestMessage,
-          ...customerHistoryTexts,
-        ]);
-        const followUpTickets = await findFollowUpTickets(this.prisma, tenant.id, customer.id);
-        const uniquePreMatch = prematched.length === 1 ? prematched[0] : undefined;
+        const prematched = await prelookupEquipmentsFromTexts(
+          this.prisma,
+          tenant.id,
+          [latestMessage, ...customerHistoryTexts],
+        );
+        const followUpTickets = await findFollowUpTickets(
+          this.prisma,
+          tenant.id,
+          customer.id,
+        );
+        const uniquePreMatch =
+          prematched.length === 1 ? prematched[0] : undefined;
+        const profileCustomerId =
+          uniquePreMatch?.customer?.customerId ||
+          (customer.externalCode ? customer.id : null);
+        const customerCoverageProfile = profileCustomerId
+          ? await buildCustomerCoverageProfile(
+              this.prisma,
+              tenant.id,
+              profileCustomerId,
+            )
+          : null;
 
         const systemInstructions = `${buildTenantAiSystemInstructions(tenant, { latestMessage })}\n\n${TICKET_ESCALATION_PROTOCOL}`;
         const userContext = buildCustomerConversationContext({
           customerName: uniquePreMatch?.customer?.name || customer.name,
           customerExternalCode:
-            uniquePreMatch?.codClient || uniquePreMatch?.customer?.externalCode || customer.externalCode,
+            uniquePreMatch?.codClient ||
+            uniquePreMatch?.customer?.externalCode ||
+            customer.externalCode,
           equipments: prematched.map((m) => ({
             id: m.equipmentId,
             name: m.name,
@@ -424,11 +514,13 @@ export class AiSupportService implements OnModuleDestroy {
             machineType: m.machineType,
             hasContract: m.hasContract,
             includeToner: m.includeToner,
+            contractSummary: m.contractSummary,
             customerCompanyName: m.customer?.companyName || null,
             customerName: m.customer?.name || null,
             activeTickets: m.activeTickets,
           })),
           followUpContext: buildFollowUpContext(followUpTickets),
+          customerCoverageProfile,
           recentMessages,
           latestMessage,
         });
@@ -458,7 +550,8 @@ export class AiSupportService implements OnModuleDestroy {
           );
         }
 
-        const { replyText, escalationPayload } = parseEscalationOutput(rawAiText);
+        const { replyText, escalationPayload } =
+          parseEscalationOutput(rawAiText);
 
         const isCreateRequest =
           Boolean(escalationPayload?.shouldEscalate) &&
@@ -468,8 +561,11 @@ export class AiSupportService implements OnModuleDestroy {
           Boolean(escalationPayload?.existingTicketId);
 
         if (escalationPayload && (isCreateRequest || isAppendRequest)) {
-          const validProblem = tenant.problemTypes?.find((pt: any) => pt.id === escalationPayload.problemTypeId);
-          const candidateEquipmentId = escalationPayload.equipmentId || matchedEquipmentId;
+          const validProblem = tenant.problemTypes?.find(
+            (pt: any) => pt.id === escalationPayload.problemTypeId,
+          );
+          const candidateEquipmentId =
+            escalationPayload.equipmentId || matchedEquipmentId;
           let resolvedEquipmentId: string | undefined;
           let resolvedCustomerId: string | undefined = matchedCustomerId;
 
@@ -482,10 +578,15 @@ export class AiSupportService implements OnModuleDestroy {
               resolvedEquipmentId = directEquipment.id;
               resolvedCustomerId = directEquipment.customerId;
             } else {
-              const byCode = await findEquipmentAndClientByCode(this.prisma, tenant.id, String(candidateEquipmentId));
+              const byCode = await findEquipmentAndClientByCode(
+                this.prisma,
+                tenant.id,
+                String(candidateEquipmentId),
+              );
               if (byCode.matches[0]) {
                 resolvedEquipmentId = byCode.matches[0].equipmentId;
-                resolvedCustomerId = byCode.matches[0].customer?.customerId || resolvedCustomerId;
+                resolvedCustomerId =
+                  byCode.matches[0].customer?.customerId || resolvedCustomerId;
               }
             }
           }
@@ -494,7 +595,9 @@ export class AiSupportService implements OnModuleDestroy {
             ? 'APPEND_NOTES'
             : 'CREATE';
           const shouldEscalateFlag =
-            requestedAction === 'CREATE' ? true : Boolean(escalationPayload.shouldEscalate);
+            requestedAction === 'CREATE'
+              ? true
+              : Boolean(escalationPayload.shouldEscalate);
 
           return {
             replyText:
@@ -504,28 +607,48 @@ export class AiSupportService implements OnModuleDestroy {
             escalationData: {
               ticketAction: requestedAction,
               existingTicketId: escalationPayload.existingTicketId || null,
-              reason: escalationPayload.reason || validProblem?.name || 'Derivación solicitada por IA',
-              ticketReason: Object.values(TicketReason).includes(escalationPayload.ticketReason)
+              reason:
+                escalationPayload.reason ||
+                validProblem?.name ||
+                'Derivación solicitada por IA',
+              ticketReason: Object.values(TicketReason).includes(
+                escalationPayload.ticketReason,
+              )
                 ? escalationPayload.ticketReason
                 : validProblem?.defaultReason || TicketReason.OTHER,
-              ticketCategory: Object.values(TicketCategory).includes(escalationPayload.ticketCategory)
+              ticketCategory: Object.values(TicketCategory).includes(
+                escalationPayload.ticketCategory,
+              )
                 ? escalationPayload.ticketCategory
                 : undefined,
+              requestedSupply: SUPPLY_ITEMS.includes(
+                escalationPayload.requestedSupply,
+              )
+                ? escalationPayload.requestedSupply
+                : null,
               problemTypeId: validProblem?.id,
               serviceType:
                 escalationPayload.serviceType === 'ONSITE_PHYSICAL'
                   ? ServiceType.ONSITE_PHYSICAL
                   : ServiceType.REMOTE_WHATSAPP,
-              priority: Object.values(TicketPriority).includes(escalationPayload.priority)
+              priority: Object.values(TicketPriority).includes(
+                escalationPayload.priority,
+              )
                 ? escalationPayload.priority
                 : TicketPriority.HIGH,
               diagnosticSummary:
-                escalationPayload.diagnosticSummary || escalationPayload.additionalNotes || latestMessage,
+                escalationPayload.diagnosticSummary ||
+                escalationPayload.additionalNotes ||
+                latestMessage,
               additionalNotes: escalationPayload.additionalNotes || undefined,
               equipmentId: resolvedEquipmentId,
               resolvedCustomerId: resolvedCustomerId || customer.id,
-              unregisteredCustomer: parseUnregisteredCustomerData(escalationPayload.unregisteredCustomer),
-              reportedEquipment: parseReportedEquipment(escalationPayload.reportedEquipment),
+              unregisteredCustomer: parseUnregisteredCustomerData(
+                escalationPayload.unregisteredCustomer,
+              ),
+              reportedEquipment: parseReportedEquipment(
+                escalationPayload.reportedEquipment,
+              ),
             },
           };
         }
@@ -534,7 +657,9 @@ export class AiSupportService implements OnModuleDestroy {
           return { replyText, shouldEscalate: false };
         }
       } catch (err: any) {
-        this.logger.error(`Error en Gemini API para tenant '${tenant.name}': ${err.message}`);
+        this.logger.error(
+          `Error en Gemini API para tenant '${tenant.name}': ${err.message}`,
+        );
       }
     } else {
       this.logger.warn(

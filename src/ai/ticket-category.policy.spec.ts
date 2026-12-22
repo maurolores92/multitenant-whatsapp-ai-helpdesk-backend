@@ -1,101 +1,170 @@
-import { TicketCategory, TicketReason } from '@prisma/client';
+import { ErpContractKind, TicketCategory, TicketReason } from '@prisma/client';
 import {
-  equipmentRequiresSuppliesPurchase,
+  EquipmentCoverage,
+  coverageFromEquipmentSpecs,
+  coverageIncludes,
   resolveTicketCategory,
 } from './ticket-category.policy';
 
+const fullService: EquipmentCoverage = {
+  contractKind: ErpContractKind.SUBSCRIBER,
+  includesToner: true,
+  includesParts: true,
+};
+const subscriberPaysToner: EquipmentCoverage = {
+  contractKind: ErpContractKind.SUBSCRIBER,
+  includesToner: false,
+  includesParts: true,
+};
+const tym: EquipmentCoverage = {
+  contractKind: ErpContractKind.TYM,
+  includesToner: true, // aunque el dato venga mal, un TyM nunca incluye insumos
+  includesParts: false,
+};
+
 describe('ticket-category.policy', () => {
-  describe('equipmentRequiresSuppliesPurchase', () => {
-    it('devuelve false si el equipo incluye tóner (Full Service)', () => {
+  describe('coverageIncludes', () => {
+    it('un TyM nunca incluye tóner ni repuestos', () => {
+      expect(coverageIncludes(tym, 'TONER')).toBe(false);
+      expect(coverageIncludes(tym, 'PARTS')).toBe(false);
+    });
+
+    it('un Abonado incluye lo que marca el ERP', () => {
+      expect(coverageIncludes(subscriberPaysToner, 'TONER')).toBe(false);
+      expect(coverageIncludes(subscriberPaysToner, 'PARTS')).toBe(true);
+    });
+
+    it('devuelve null sin datos', () => {
+      expect(coverageIncludes(null, 'TONER')).toBeNull();
+    });
+  });
+
+  describe('coverageFromEquipmentSpecs', () => {
+    it('deduce TyM y Abonado del nombre del tipo de máquina', () => {
       expect(
-        equipmentRequiresSuppliesPurchase({
-          machineType: 'Full Service',
-          hasContract: true,
+        coverageFromEquipmentSpecs({ machineType: 'CLIENTE TYM 1' })
+          ?.contractKind,
+      ).toBe(ErpContractKind.TYM);
+      expect(
+        coverageFromEquipmentSpecs({
+          machineType: 'CLIENTE ABONADO 2',
           includeToner: true,
         }),
-      ).toBe(false);
-    });
-
-    it('devuelve true para equipos TyM 1 y TyM 2', () => {
-      expect(
-        equipmentRequiresSuppliesPurchase({
-          machineType: 'TyM 1',
-          includeToner: false,
-        }),
-      ).toBe(true);
-      expect(
-        equipmentRequiresSuppliesPurchase({
-          machineType: 'TyM 2',
-          includeToner: null,
-        }),
-      ).toBe(true);
-    });
-
-    it('devuelve true si includeToner es false o hasContract es false', () => {
-      expect(equipmentRequiresSuppliesPurchase({ includeToner: false })).toBe(
-        true,
-      );
-      expect(equipmentRequiresSuppliesPurchase({ hasContract: false })).toBe(
-        true,
-      );
+      ).toEqual({
+        contractKind: ErpContractKind.SUBSCRIBER,
+        includesToner: true,
+        includesParts: null,
+      });
     });
   });
 
   describe('resolveTicketCategory', () => {
-    it('envía a SUPPLIES un pedido de insumo de cliente no registrado', () => {
+    it('una falla siempre va a Soporte Técnico, aunque sea TyM y la IA pida Insumos', () => {
+      expect(
+        resolveTicketCategory({
+          aiRequestedCategory: TicketCategory.SUPPLIES,
+          ticketReason: TicketReason.MECHANICAL_FAILURE,
+          equipmentCoverage: tym,
+          hasIdentifiedEquipment: true,
+        }),
+      ).toBe(TicketCategory.TECHNICAL_SUPPORT);
+    });
+
+    it('un pedido de insumo de un contacto no registrado va a Insumos', () => {
       expect(
         resolveTicketCategory({
           ticketReason: TicketReason.TONER_SUPPLIES,
-          equipment: null,
           isUnregisteredCustomer: true,
         }),
       ).toBe(TicketCategory.SUPPLIES);
     });
 
-    it('envía a SUPPLIES un pedido de insumo de equipo TyM 1 o TyM 2', () => {
+    it('un pedido de tóner de un TyM va a Insumos', () => {
       expect(
         resolveTicketCategory({
           ticketReason: TicketReason.TONER_SUPPLIES,
-          equipment: {
-            specifications: { machineType: 'TyM 1', includeToner: false },
-          },
-          isUnregisteredCustomer: false,
+          equipmentCoverage: tym,
+          hasIdentifiedEquipment: true,
         }),
       ).toBe(TicketCategory.SUPPLIES);
     });
 
-    it('mantiene en TECHNICAL_SUPPORT un pedido de tóner de equipo Full Service con includeToner=true aunque la IA pida SUPPLIES', () => {
+    it('un pedido de tóner de un Full Service queda en Soporte Técnico aunque la IA pida Insumos', () => {
       expect(
         resolveTicketCategory({
           aiRequestedCategory: TicketCategory.SUPPLIES,
           ticketReason: TicketReason.TONER_SUPPLIES,
-          equipment: {
-            specifications: {
-              machineType: 'Full Service',
-              hasContract: true,
-              includeToner: true,
-            },
-          },
-          isUnregisteredCustomer: false,
+          equipmentCoverage: fullService,
+          hasIdentifiedEquipment: true,
         }),
       ).toBe(TicketCategory.TECHNICAL_SUPPORT);
     });
 
-    it('mantiene en TECHNICAL_SUPPORT una falla mecánica aunque el cliente sea TyM o no registrado', () => {
+    it('un Abonado que paga el tóner aparte va a Insumos por tóner y a Soporte Técnico por repuestos', () => {
+      const base = {
+        equipmentCoverage: subscriberPaysToner,
+        hasIdentifiedEquipment: true,
+      };
+      expect(resolveTicketCategory({ ...base, requestedSupply: 'TONER' })).toBe(
+        TicketCategory.SUPPLIES,
+      );
+      expect(resolveTicketCategory({ ...base, requestedSupply: 'PARTS' })).toBe(
+        TicketCategory.TECHNICAL_SUPPORT,
+      );
+    });
+
+    it('un equipo identificado sin datos de cobertura queda en Soporte Técnico', () => {
       expect(
         resolveTicketCategory({
-          ticketReason: TicketReason.MECHANICAL_FAILURE,
-          equipment: {
-            specifications: { machineType: 'TyM 2', includeToner: false },
-          },
-          isUnregisteredCustomer: false,
+          requestedSupply: 'TONER',
+          equipmentCoverage: null,
+          hasIdentifiedEquipment: true,
         }),
       ).toBe(TicketCategory.TECHNICAL_SUPPORT);
+    });
 
+    describe('sin equipo identificado', () => {
+      it('va a Insumos si ninguno de los equipos del cliente lo incluye', () => {
+        expect(
+          resolveTicketCategory({
+            requestedSupply: 'TONER',
+            customerCoverages: [tym, subscriberPaysToner],
+          }),
+        ).toBe(TicketCategory.SUPPLIES);
+      });
+
+      it('queda en Soporte Técnico si todos sus equipos son Full Service', () => {
+        expect(
+          resolveTicketCategory({
+            requestedSupply: 'TONER',
+            customerCoverages: [fullService, fullService],
+          }),
+        ).toBe(TicketCategory.TECHNICAL_SUPPORT);
+      });
+
+      it('queda en Soporte Técnico si el cliente mezcla contratos', () => {
+        expect(
+          resolveTicketCategory({
+            requestedSupply: 'TONER',
+            customerCoverages: [fullService, tym],
+          }),
+        ).toBe(TicketCategory.TECHNICAL_SUPPORT);
+      });
+
+      it('va a Insumos si el cliente registrado no tiene equipos', () => {
+        expect(
+          resolveTicketCategory({
+            ticketReason: TicketReason.TONER_SUPPLIES,
+            customerCoverages: [],
+          }),
+        ).toBe(TicketCategory.SUPPLIES);
+      });
+    });
+
+    it('una consulta administrativa queda en Soporte Técnico', () => {
       expect(
         resolveTicketCategory({
-          ticketReason: TicketReason.ELECTRICAL_ERROR,
-          equipment: null,
+          ticketReason: TicketReason.ADMINISTRATIVE,
           isUnregisteredCustomer: true,
         }),
       ).toBe(TicketCategory.TECHNICAL_SUPPORT);

@@ -64,7 +64,15 @@ export function unwrapErpCollection(payload: any): {
     return { items: [], total: 0 };
   }
 
-  for (const key of ['data', 'items', 'results', 'rows', 'clients', 'machines', 'problems']) {
+  for (const key of [
+    'data',
+    'items',
+    'results',
+    'rows',
+    'clients',
+    'machines',
+    'problems',
+  ]) {
     if (Array.isArray(payload[key])) {
       const total = typeof payload.total === 'number' ? payload.total : null;
       return { items: payload[key], total };
@@ -76,11 +84,16 @@ export function unwrapErpCollection(payload: any): {
 
 export function joinErpUrl(baseUrl: string, endpoint: string): string {
   const cleanBase = baseUrl.trim().replace(/\/+$/, '');
-  const cleanPath = endpoint.trim().startsWith('/') ? endpoint.trim() : `/${endpoint.trim()}`;
+  const cleanPath = endpoint.trim().startsWith('/')
+    ? endpoint.trim()
+    : `/${endpoint.trim()}`;
   return `${cleanBase}${cleanPath}`;
 }
 
-export function normalizeErpPhone(rawPhone: string | null, fallbackCode: string): string {
+export function normalizeErpPhone(
+  rawPhone: string | null,
+  fallbackCode: string,
+): string {
   if (!rawPhone) return `erp-sin-tel-${fallbackCode}`;
   const digits = rawPhone.replace(/\D/g, '');
   if (!digits) return `erp-sin-tel-${fallbackCode}`;
@@ -90,16 +103,43 @@ export function normalizeErpPhone(rawPhone: string | null, fallbackCode: string)
 /**
  * Mapea respuesta real de GET /clients en api.helpcopies.com/api
  */
-export function mapErpCustomer(row: Record<string, any>, index: number): NormalizedErpCustomer | null {
+export function mapErpCustomer(
+  row: Record<string, any>,
+  index: number,
+): NormalizedErpCustomer | null {
   const externalCode =
-    pickStr(row, ['codigoCliente', 'codClient', 'COD_CLIENT', 'externalCode', 'codigo', 'code', 'id']) ||
-    `CLI-${index + 1}`;
-  const razonSocial = pickStr(row, ['razonSocial', 'companyName', 'RAZON_SOC', 'empresa']);
-  const nombreFantasia = pickStr(row, ['nombreFantasia', 'name', 'nombre', 'NOM_COM']);
+    pickStr(row, [
+      'codigoCliente',
+      'codClient',
+      'COD_CLIENT',
+      'externalCode',
+      'codigo',
+      'code',
+      'id',
+    ]) || `CLI-${index + 1}`;
+  const razonSocial = pickStr(row, [
+    'razonSocial',
+    'companyName',
+    'RAZON_SOC',
+    'empresa',
+  ]);
+  const nombreFantasia = pickStr(row, [
+    'nombreFantasia',
+    'name',
+    'nombre',
+    'NOM_COM',
+  ]);
   const name = nombreFantasia || razonSocial;
   if (!name) return null;
 
-  const rawPhone = pickStr(row, ['whatsapp', 'telefono', 'phone', 'TELEFONO', 'celular', 'mobile']);
+  const rawPhone = pickStr(row, [
+    'whatsapp',
+    'telefono',
+    'phone',
+    'TELEFONO',
+    'celular',
+    'mobile',
+  ]);
   const cp = pickStr(row, ['codigoPostal']);
   const statusLabel = row?.statusInfo?.label || row?.status;
 
@@ -112,17 +152,31 @@ export function mapErpCustomer(row: Record<string, any>, index: number): Normali
     cuit: pickStr(row, ['cuit', 'CUIT', 'N_CUIT']),
     address: pickStr(row, ['direccion', 'address', 'domicilio', 'DOMICILIO']),
     locality: pickStr(row, ['localidad', 'locality', 'LOCALIDAD', 'ciudad']),
-    notes: [cp ? `CP: ${cp}` : null, statusLabel ? `Estado ERP: ${statusLabel}` : null].filter(Boolean).join(' • ') || null,
+    notes:
+      [
+        cp ? `CP: ${cp}` : null,
+        statusLabel ? `Estado ERP: ${statusLabel}` : null,
+      ]
+        .filter(Boolean)
+        .join(' • ') || null,
   };
 }
 
 /**
  * Mapea respuesta real de GET /machines en api.helpcopies.com/api
  */
-export function mapErpEquipment(row: Record<string, any>, index: number): NormalizedErpEquipment | null {
+export function mapErpEquipment(
+  row: Record<string, any>,
+  index: number,
+): NormalizedErpEquipment | null {
   const clientCode =
-    pickStr(row, ['codClient', 'COD_CLIENT', 'clientCode', 'customerCode', 'codigoCliente']) ||
-    pickStr(row?.client || {}, ['codigoCliente', 'codClient', 'id']);
+    pickStr(row, [
+      'codClient',
+      'COD_CLIENT',
+      'clientCode',
+      'customerCode',
+      'codigoCliente',
+    ]) || pickStr(row?.client || {}, ['codigoCliente', 'codClient', 'id']);
   if (!clientCode) return null;
 
   const idStr = pickStr(row, ['id', 'legacyMachineId']);
@@ -142,7 +196,13 @@ export function mapErpEquipment(row: Record<string, any>, index: number): Normal
   const machineTypeName =
     typeof row?.machineType === 'object' && row.machineType !== null
       ? pickStr(row.machineType, ['name', 'description', 'code'])
-      : pickStr(row, ['machineType', 'contractType', 'tipoContrato', 'modality', 'modalidad']);
+      : pickStr(row, [
+          'machineType',
+          'contractType',
+          'tipoContrato',
+          'modality',
+          'modalidad',
+        ]);
 
   const machineTypeCode =
     typeof row?.machineType === 'object' && row.machineType !== null
@@ -177,7 +237,12 @@ export function mapErpEquipment(row: Record<string, any>, index: number): Normal
         ? row.machineType.includeToner
         : null;
 
-  const serialNumber = pickStr(row, ['serialNumber', 'serie', 'nroSerie', 'NRO_SERIE']);
+  const serialNumber = pickStr(row, [
+    'serialNumber',
+    'serie',
+    'nroSerie',
+    'NRO_SERIE',
+  ]);
 
   const displayName =
     [brandName, modelName].filter(Boolean).join(' ').trim() ||
@@ -192,8 +257,8 @@ export function mapErpEquipment(row: Record<string, any>, index: number): Normal
     statusRaw === 'INACTIVE' || statusRaw === 'DECOMMISSIONED'
       ? EquipmentStatus.DECOMMISSIONED
       : statusRaw === 'IN_REPAIR'
-      ? EquipmentStatus.IN_REPAIR
-      : EquipmentStatus.ACTIVE;
+        ? EquipmentStatus.IN_REPAIR
+        : EquipmentStatus.ACTIVE;
 
   return {
     externalCode,
@@ -222,23 +287,39 @@ export function mapErpEquipment(row: Record<string, any>, index: number): Normal
       installationDate: row?.installationDate ?? null,
       origin: row?.origin ?? null,
     },
-    embeddedClient: row?.client && typeof row.client === 'object' ? row.client : null,
+    embeddedClient:
+      row?.client && typeof row.client === 'object' ? row.client : null,
   };
 }
 
-export function inferTicketReason(text: string, rawReason?: string | null): TicketReason {
-  if (rawReason && Object.values(TicketReason).includes(rawReason as TicketReason)) {
+export function inferTicketReason(
+  text: string,
+  rawReason?: string | null,
+): TicketReason {
+  if (
+    rawReason &&
+    Object.values(TicketReason).includes(rawReason as TicketReason)
+  ) {
     return rawReason as TicketReason;
   }
 
   const lower = text.toLowerCase();
-  if (/atasco|rodillo|fusor|mecan|engra|bandeja|hoja|traba|puerta/.test(lower)) return TicketReason.MECHANICAL_FAILURE;
-  if (/electr|energia|tension|enciende|fusible|quemad|corto|error|codigo|sc/.test(lower))
+  if (/atasco|rodillo|fusor|mecan|engra|bandeja|hoja|traba|puerta/.test(lower))
+    return TicketReason.MECHANICAL_FAILURE;
+  if (
+    /electr|energia|tension|enciende|fusible|quemad|corto|error|codigo|sc/.test(
+      lower,
+    )
+  )
     return TicketReason.ELECTRICAL_ERROR;
-  if (/toner|tinta|cartucho|insumo|drum|cilindro|revelador/.test(lower)) return TicketReason.TONER_SUPPLIES;
-  if (/red|wifi|ip|driver|escaneo|scan|calibr|soft|config/.test(lower)) return TicketReason.CALIBRATION_SOFTWARE;
-  if (/prevent|limpieza|mantenimiento|service/.test(lower)) return TicketReason.PREVENTIVE_MAINTENANCE;
-  if (/factur|admin|contrato|abono|presupuesto|contador/.test(lower)) return TicketReason.ADMINISTRATIVE;
+  if (/toner|tinta|cartucho|insumo|drum|cilindro|revelador/.test(lower))
+    return TicketReason.TONER_SUPPLIES;
+  if (/red|wifi|ip|driver|escaneo|scan|calibr|soft|config/.test(lower))
+    return TicketReason.CALIBRATION_SOFTWARE;
+  if (/prevent|limpieza|mantenimiento|service/.test(lower))
+    return TicketReason.PREVENTIVE_MAINTENANCE;
+  if (/factur|admin|contrato|abono|presupuesto|contador/.test(lower))
+    return TicketReason.ADMINISTRATIVE;
 
   return TicketReason.OTHER;
 }
@@ -246,8 +327,16 @@ export function inferTicketReason(text: string, rawReason?: string | null): Tick
 /**
  * Mapea respuesta real de GET /problems en api.helpcopies.com/api
  */
-export function mapErpProblem(row: Record<string, any>): NormalizedErpProblem | null {
-  const name = pickStr(row, ['description', 'name', 'nombre', 'DESCRIPCION', 'titulo']);
+export function mapErpProblem(
+  row: Record<string, any>,
+): NormalizedErpProblem | null {
+  const name = pickStr(row, [
+    'description',
+    'name',
+    'nombre',
+    'DESCRIPCION',
+    'titulo',
+  ]);
   if (!name) return null;
 
   const externalCode = pickStr(row, ['id', 'externalCode', 'codigo', 'code']);
@@ -262,7 +351,9 @@ export function mapErpProblem(row: Record<string, any>): NormalizedErpProblem | 
     description: legacyId ? `Código legado ERP: ${legacyId}` : null,
     defaultReason: inferTicketReason(name, rawReason),
     defaultServiceType:
-      rawServiceType === ServiceType.REMOTE_WHATSAPP ? ServiceType.REMOTE_WHATSAPP : ServiceType.ONSITE_PHYSICAL,
+      rawServiceType === ServiceType.REMOTE_WHATSAPP
+        ? ServiceType.REMOTE_WHATSAPP
+        : ServiceType.ONSITE_PHYSICAL,
     isActive: statusRaw !== 'INACTIVE',
   };
 }

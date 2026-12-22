@@ -98,6 +98,13 @@ enum TicketCategory {
   SUPPLIES // Tickets de Insumos (compras de insumos de TyM 1/2 o clientes no registrados)
 }
 
+/// Clase de contrato del equipo en el ERP (Tipo de Máquina)
+enum ErpContractKind {
+  SUBSCRIBER // Cliente Abonado 1 / 2: la cobertura (técnico, repuestos, tóner) depende del equipo
+  TYM // Cliente TyM 1 / 2: paga todo aparte
+  OTHER // Cualquier otro tipo (alquiler, leasing, etc.)
+}
+
 enum EquipmentStatus {
   ACTIVE
   IN_REPAIR
@@ -148,22 +155,23 @@ model Tenant {
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
-  users              User[]
-  customers          Customer[]
-  equipments         Equipment[]
-  conversations      Conversation[]
-  tickets            Ticket[]
-  messages           Message[]
-  auditLogs          AuditLog[]
-  notifications      Notification[]
-  aiRules            AiRule[]
-  aiKnowledgeItems   AiKnowledgeItem[]
-  aiTrainingExamples AiTrainingExample[]
-  erpIntegration     ErpIntegration?
-  problemTypes       ProblemType[]
-  whatsappAgents     WhatsAppAgent[]
-  accountingClients  AccountingClient[]
-  vipContacts        VipContact[]
+  users               User[]
+  customers           Customer[]
+  equipments          Equipment[]
+  conversations       Conversation[]
+  tickets             Ticket[]
+  messages            Message[]
+  auditLogs           AuditLog[]
+  notifications       Notification[]
+  aiRules             AiRule[]
+  aiKnowledgeItems    AiKnowledgeItem[]
+  aiTrainingExamples  AiTrainingExample[]
+  erpIntegration      ErpIntegration?
+  problemTypes        ProblemType[]
+  erpMachineSnapshots ErpMachineSnapshot[]
+  whatsappAgents      WhatsAppAgent[]
+  accountingClients   AccountingClient[]
+  vipContacts         VipContact[]
 
   @@map("tenants")
 }
@@ -350,9 +358,10 @@ model Customer {
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
-  equipments    Equipment[]
-  conversations Conversation[]
-  tickets       Ticket[]
+  equipments       Equipment[]
+  conversations    Conversation[]
+  tickets          Ticket[]
+  machineSnapshots ErpMachineSnapshot[]
 
   @@unique([tenantId, phone])
   @@index([tenantId, phone])
@@ -381,7 +390,8 @@ model Equipment {
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
-  tickets Ticket[]
+  tickets  Ticket[]
+  snapshot ErpMachineSnapshot?
 
   @@index([tenantId, customerId])
   @@index([tenantId, serialNumber])
@@ -576,6 +586,8 @@ model ErpIntegration {
   tenantId String @unique
   tenant   Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
 
+  /// SIN USO: la conexión (URL y clave) se toma de ERP_BASE_URL y ERP_SYNC_API_KEY. Estas columnas
+  /// se conservan para que `prisma db push` no tenga que borrar datos al desplegar.
   baseUrl       String?     @default("https://api.helpcopies.com/api")
   authType      ErpAuthType @default(BEARER_TOKEN)
   apiKey        String?     @db.Text
@@ -588,6 +600,7 @@ model ErpIntegration {
   equipmentsEndpoint String @default("/machines")
   problemsEndpoint   String @default("/problems")
 
+  /// Sincronización automática DIARIA a las 00:00 (Argentina). Conserva el nombre histórico para no migrar la columna.
   autoSyncMonthly Boolean   @default(true)
   isActive        Boolean   @default(false)
   lastSyncAt      DateTime?
@@ -634,9 +647,9 @@ model AccountingClient {
   notes    String? @db.Text
   isActive Boolean @default(true) // Inactivo: no recibe mensajes
 
-  aiMessageCount    Int                    @default(0) // Total de mensajes enviados por el sistema
-  unansweredCount   Int                    @default(0) // Envíos sin respuesta en el ciclo actual (define la plantilla de insistencia)
-  hasReplied        Boolean                @default(false) // Respondió en el ciclo actual
+  aiMessageCount    Int                     @default(0) // Total de mensajes enviados por el sistema
+  unansweredCount   Int                     @default(0) // Envíos sin respuesta en el ciclo actual (define la plantilla de insistencia)
+  hasReplied        Boolean                 @default(false) // Respondió en el ciclo actual
   lastAiMessageAt   DateTime? // Último mensaje enviado por el sistema
   lastReplyAt       DateTime? // Última respuesta del cliente
   lastOutreachLevel Int? // Nivel del último mensaje programado del ciclo: 0 = inicial, N = insistencia N
@@ -751,4 +764,47 @@ model SecurityIpBlock {
   createdAt DateTime  @default(now()) @map("created_at")
 
   @@map("security_ip_blocks")
+}
+
+/// Foto de cada equipo del ERP (endpoint /integrations/whatsapp/machines): tipo de contrato y cobertura.
+/// Es la fuente para decidir entre Soporte Técnico e Insumos y para el contexto de la IA.
+model ErpMachineSnapshot {
+  id       String @id @default(uuid())
+  tenantId String
+  tenant   Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  erpMachineId Int // ID de la máquina en HelpCopies ERP
+  equipmentId  String?    @unique
+  equipment    Equipment? @relation(fields: [equipmentId], references: [id], onDelete: SetNull)
+  customerId   String?
+  customer     Customer?  @relation(fields: [customerId], references: [id], onDelete: SetNull)
+
+  codClient     String?
+  internalCode  String? // N° de equipo visible para el cliente (machine.code)
+  serialNumber  String?
+  brand         String?
+  model         String?
+  machineStatus String  @default("ACTIVE")
+
+  contractTypeName String?
+  contractTypeSlug String?
+  contractKind     ErpContractKind @default(OTHER)
+
+  includesTechnicalService Boolean @default(false)
+  includesParts            Boolean @default(false)
+  includesToner            Boolean @default(false)
+
+  contractStatus String? // ACTIVE / SUSPENDED del contrato vigente (null si no tiene)
+  fixedCopies    Int?
+  contracts      Json? // Contratos no cancelados (sin precios)
+
+  erpUpdatedAt DateTime?
+  syncedAt     DateTime  @default(now())
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+
+  @@unique([tenantId, erpMachineId])
+  @@index([tenantId, codClient])
+  @@index([tenantId, customerId])
+  @@map("erp_machine_snapshots")
 }
