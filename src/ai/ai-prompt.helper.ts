@@ -46,6 +46,13 @@ export interface TenantAiPromptContext {
 }
 
 /**
+ * Entradas de la base de conocimientos que recibe la IA en cada mensaje. Hasta este número van todas
+ * (la guía de soluciones rápidas y los datos institucionales no dependen de las palabras del cliente);
+ * por encima, se eligen las que más coinciden con el último mensaje.
+ */
+const MAX_KNOWLEDGE_ITEMS = 30;
+
+/**
  * Construye las instrucciones oficiales de la compañía configuradas por el SuperAdmin.
  * Se comparte entre WhatsApp en vivo y el Simulador para garantizar paridad 1:1.
  */
@@ -71,7 +78,7 @@ export function buildTenantAiSystemInstructions(
 
   if (tenant.aiKnowledgeItems.length > 0) {
     let selectedKb = tenant.aiKnowledgeItems;
-    if (selectedKb.length > 15 && options?.latestMessage) {
+    if (selectedKb.length > MAX_KNOWLEDGE_ITEMS && options?.latestMessage) {
       const tokens = options.latestMessage
         .toLowerCase()
         .split(/[^a-záéíóúüñ0-9]+/i)
@@ -91,9 +98,9 @@ export function buildTenantAiSystemInstructions(
             );
             return scoreB - scoreA;
           })
-          .slice(0, 15);
+          .slice(0, MAX_KNOWLEDGE_ITEMS);
       } else {
-        selectedKb = selectedKb.slice(0, 15);
+        selectedKb = selectedKb.slice(0, MAX_KNOWLEDGE_ITEMS);
       }
     }
     const kbLines = selectedKb.map(

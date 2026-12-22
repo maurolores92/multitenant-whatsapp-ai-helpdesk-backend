@@ -24,7 +24,6 @@ const FOLLOW_UP_SELECT = {
   title: true,
   status: true,
   serviceOrderNumber: true,
-  scheduledDate: true,
   reportedEquipment: true,
   equipment: { select: { name: true } },
 } satisfies Prisma.TicketSelect;
@@ -61,15 +60,10 @@ export const findFollowUpTickets = (
   });
 };
 
-/** La fecha de visita se guarda como día calendario a medianoche UTC. */
-const formatVisitDate = (date: Date) =>
-  new Intl.DateTimeFormat('es-AR', {
-    timeZone: 'UTC',
-    day: '2-digit',
-    month: '2-digit',
-    year: 'numeric',
-  }).format(date);
-
+/**
+ * Lo que la IA puede contar de un caso: estado y N° de Orden de Servicio. La fecha de visita no se
+ * le pasa nunca: la coordina el equipo con el cliente.
+ */
 const describeTicket = (ticket: FollowUpTicket) => {
   const isClosed = CLOSED_STATUSES.includes(ticket.status);
   const equipment = ticket.equipment?.name || ticket.reportedEquipment;
@@ -80,7 +74,6 @@ const describeTicket = (ticket: FollowUpTicket) => {
     equipment ? `equipo: ${equipment}` : null,
     `estado: ${STATUS_LABEL[ticket.status]}`,
     `N° de Orden de Servicio: ${ticket.serviceOrderNumber || 'todavía no generada'}`,
-    `visita técnica: ${ticket.scheduledDate ? formatVisitDate(ticket.scheduledDate) : 'sin fecha cargada'}`,
   ]
     .filter(Boolean)
     .join(' | ');

@@ -10,27 +10,25 @@ describe('buildFollowUpContext', () => {
     title: 'Atasco de papel',
     status: TicketStatus.SCHEDULED_VISIT,
     serviceOrderNumber: '50824',
-    scheduledDate: new Date('2026-12-23T00:00:00.000Z'),
     reportedEquipment: null,
     equipment: { name: 'Ricoh MP 301' },
   };
 
-  it('informa estado, orden y día de visita sin correrlo por huso horario', () => {
+  it('informa estado y N° de orden, nunca la fecha de visita', () => {
     const context = buildFollowUpContext([ticket]);
 
     expect(context).toContain('existingTicketId="ticket-1"');
     expect(context).toContain('visita técnica programada');
     expect(context).toContain('50824');
-    expect(context).toContain('23/12/2026');
+    expect(context).not.toMatch(/\d{2}\/\d{2}\/\d{4}/);
   });
 
   it('aclara lo que todavía no está cargado', () => {
     const context = buildFollowUpContext([
-      { ...ticket, serviceOrderNumber: null, scheduledDate: null },
+      { ...ticket, serviceOrderNumber: null },
     ]);
 
     expect(context).toContain('todavía no generada');
-    expect(context).toContain('sin fecha cargada');
   });
 
   it('no ofrece un caso cerrado como ticket para agregar notas', () => {

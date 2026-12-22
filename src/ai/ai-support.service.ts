@@ -669,7 +669,8 @@ export class AiSupportService implements OnModuleDestroy {
 
     // Fallback neutro sin reglas de dominio hardcodeadas: deriva a cola humana si Gemini no está disponible
     return {
-      replyText: `Hola ${customer.name}, gracias por escribir a ${tenant.name}. En este momento derivamos tu consulta a un operador de nuestro equipo para asistirte a la brevedad.`,
+      // Sin nombre ni plazos: las reglas de la empresa no permiten usar el nombre de WhatsApp ni prometer tiempos
+      replyText: `Gracias por escribir a ${tenant.name}. Ya dejamos registrada tu consulta para que el equipo se comunique con vos.`,
       shouldEscalate: true,
       escalationData: {
         reason: 'Sin motor IA disponible (derivación directa)',
