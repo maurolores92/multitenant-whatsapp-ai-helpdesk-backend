@@ -3,6 +3,7 @@ import { PrismaService } from '../prisma/prisma.service';
 import { AuditService } from '../audit/audit.service';
 import { NotificationsService } from '../notifications/notifications.service';
 import {
+  TicketCategory,
   TicketStatus,
   ServiceType,
   TicketPriority,
@@ -50,22 +51,32 @@ export class TicketsService {
   }
 
   /**
-   * Obtiene todos los tickets/órdenes de la empresa con filtros
+   * Obtiene los tickets/órdenes de la empresa filtrados por categoría (Soporte Técnico o Insumos)
    */
   async getTenantTickets(params: {
     tenantId: string;
+    category?: TicketCategory;
     status?: TicketStatus;
     serviceType?: ServiceType;
     reason?: TicketReason;
     source?: TicketSource;
     limit?: number;
   }) {
-    const { tenantId, status, serviceType, reason, source, limit = 100 } = params;
+    const {
+      tenantId,
+      category = TicketCategory.TECHNICAL_SUPPORT,
+      status,
+      serviceType,
+      reason,
+      source,
+      limit = 100,
+    } = params;
 
     return this.prisma.ticket.findMany({
       where: {
         tenantId,
         ...TECHNICAL_TICKETS_FILTER,
+        category,
         ...(status ? { status } : {}),
         ...(serviceType ? { serviceType } : {}),
         ...(reason ? { reason } : {}),
@@ -88,11 +99,19 @@ export class TicketsService {
   }
 
   /**
-   * Obtiene el detalle de un ticket específico
+   * Obtiene el detalle de un ticket específico (opcionalmente validando su categoría)
    */
-  async getTicketById(tenantId: string, id: string) {
+  async getTicketById(
+    tenantId: string,
+    id: string,
+    expectedCategory?: TicketCategory,
+  ) {
     const ticket = await this.prisma.ticket.findFirst({
-      where: { id, ...TECHNICAL_TICKETS_FILTER },
+      where: {
+        id,
+        ...TECHNICAL_TICKETS_FILTER,
+        ...(expectedCategory ? { category: expectedCategory } : {}),
+      },
       include: {
         customer: {
           include: { equipments: true },
@@ -104,7 +123,7 @@ export class TicketsService {
     });
 
     if (!ticket || ticket.tenantId !== tenantId) {
-      throw new NotFoundException('Ticket de soporte no encontrado');
+      throw new NotFoundException('Ticket no encontrado');
     }
 
     return ticket;
@@ -113,8 +132,14 @@ export class TicketsService {
   /**
    * Actualiza el estado, motivo, técnico asignado o notas de resolución del ticket
    */
-  async updateTicket(tenantId: string, id: string, dto: UpdateTicketDto, actorUserId: string) {
-    await this.getTicketById(tenantId, id);
+  async updateTicket(
+    tenantId: string,
+    id: string,
+    dto: UpdateTicketDto,
+    actorUserId: string,
+    expectedCategory?: TicketCategory,
+  ) {
+    await this.getTicketById(tenantId, id, expectedCategory);
 
     if (dto.customerId) {
       const customer = await this.prisma.customer.findFirst({

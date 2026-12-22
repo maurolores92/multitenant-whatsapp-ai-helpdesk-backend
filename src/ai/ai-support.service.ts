@@ -8,6 +8,7 @@ import {
   ConversationStatus,
   SenderType,
   ServiceType,
+  TicketCategory,
   TicketPriority,
   TicketReason,
 } from '@prisma/client';
@@ -420,6 +421,9 @@ export class AiSupportService implements OnModuleDestroy {
             externalCode: m.externalCode,
             internalCode: m.internalCode,
             codClient: m.codClient,
+            machineType: m.machineType,
+            hasContract: m.hasContract,
+            includeToner: m.includeToner,
             customerCompanyName: m.customer?.companyName || null,
             customerName: m.customer?.name || null,
             activeTickets: m.activeTickets,
@@ -504,6 +508,9 @@ export class AiSupportService implements OnModuleDestroy {
               ticketReason: Object.values(TicketReason).includes(escalationPayload.ticketReason)
                 ? escalationPayload.ticketReason
                 : validProblem?.defaultReason || TicketReason.OTHER,
+              ticketCategory: Object.values(TicketCategory).includes(escalationPayload.ticketCategory)
+                ? escalationPayload.ticketCategory
+                : undefined,
               problemTypeId: validProblem?.id,
               serviceType:
                 escalationPayload.serviceType === 'ONSITE_PHYSICAL'

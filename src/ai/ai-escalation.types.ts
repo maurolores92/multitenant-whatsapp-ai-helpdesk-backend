@@ -1,4 +1,9 @@
-import { ServiceType, TicketPriority, TicketReason } from '@prisma/client';
+import {
+  ServiceType,
+  TicketCategory,
+  TicketPriority,
+  TicketReason,
+} from '@prisma/client';
 import { UnregisteredCustomerData } from './unregistered-customer.policy';
 
 /** Datos que la IA de Soporte Técnico emite para crear un ticket o agregarle notas. */
@@ -7,6 +12,7 @@ export interface EscalationPayloadData {
   existingTicketId?: string | null;
   reason: string;
   ticketReason: TicketReason;
+  ticketCategory?: TicketCategory;
   problemTypeId?: string;
   serviceType: ServiceType;
   priority: TicketPriority;

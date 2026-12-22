@@ -20,7 +20,14 @@ import { RequirePermissions } from '../auth/decorators/require-permissions.decor
 import { CurrentTenant } from '../auth/decorators/current-tenant.decorator';
 import { CurrentUser } from '../auth/decorators/current-user.decorator';
 import { PERMISSIONS } from '../auth/constants/permissions.constant';
-import { AgentArea, TicketStatus, ServiceType, TicketReason, TicketSource } from '@prisma/client';
+import {
+  AgentArea,
+  TicketCategory,
+  TicketStatus,
+  ServiceType,
+  TicketReason,
+  TicketSource,
+} from '@prisma/client';
 
 // Tickets es un módulo exclusivo de Soporte Técnico
 @UseGuards(JwtAuthGuard, PermissionsGuard, AreaGuard)
@@ -38,6 +45,51 @@ export class TicketsController {
     return this.ticketsService.getCatalogs(tenantId);
   }
 
+  @RequirePermissions(PERMISSIONS.MANAGE_SUPPLIES_TICKETS)
+  @Get('supplies')
+  async getSuppliesTickets(
+    @CurrentTenant() tenantId: string,
+    @Query('status') status?: TicketStatus,
+    @Query('limit') limit?: number,
+  ) {
+    return this.ticketsService.getTenantTickets({
+      tenantId,
+      category: TicketCategory.SUPPLIES,
+      status,
+      limit: limit ? Number(limit) : 100,
+    });
+  }
+
+  @RequirePermissions(PERMISSIONS.MANAGE_SUPPLIES_TICKETS)
+  @Get('supplies/:id')
+  async getSuppliesTicketById(
+    @CurrentTenant() tenantId: string,
+    @Param('id') id: string,
+  ) {
+    return this.ticketsService.getTicketById(
+      tenantId,
+      id,
+      TicketCategory.SUPPLIES,
+    );
+  }
+
+  @RequirePermissions(PERMISSIONS.MANAGE_SUPPLIES_TICKETS)
+  @Patch('supplies/:id')
+  async updateSuppliesTicket(
+    @CurrentTenant() tenantId: string,
+    @CurrentUser('id') actorUserId: string,
+    @Param('id') id: string,
+    @Body() body: UpdateTicketDto,
+  ) {
+    return this.ticketsService.updateTicket(
+      tenantId,
+      id,
+      body,
+      actorUserId,
+      TicketCategory.SUPPLIES,
+    );
+  }
+
   @RequirePermissions(PERMISSIONS.ACCESS_TECHNICAL_SERVICE)
   @Get()
   async getTickets(
@@ -50,6 +102,7 @@ export class TicketsController {
   ) {
     return this.ticketsService.getTenantTickets({
       tenantId,
+      category: TicketCategory.TECHNICAL_SUPPORT,
       status,
       serviceType,
       reason,
@@ -64,7 +117,11 @@ export class TicketsController {
     @CurrentTenant() tenantId: string,
     @Param('id') id: string,
   ) {
-    return this.ticketsService.getTicketById(tenantId, id);
+    return this.ticketsService.getTicketById(
+      tenantId,
+      id,
+      TicketCategory.TECHNICAL_SUPPORT,
+    );
   }
 
   @RequirePermissions(PERMISSIONS.UPDATE_TICKET)
@@ -75,7 +132,13 @@ export class TicketsController {
     @Param('id') id: string,
     @Body() body: UpdateTicketDto,
   ) {
-    return this.ticketsService.updateTicket(tenantId, id, body, actorUserId);
+    return this.ticketsService.updateTicket(
+      tenantId,
+      id,
+      body,
+      actorUserId,
+      TicketCategory.TECHNICAL_SUPPORT,
+    );
   }
 
   @RequirePermissions(PERMISSIONS.UPDATE_TICKET)

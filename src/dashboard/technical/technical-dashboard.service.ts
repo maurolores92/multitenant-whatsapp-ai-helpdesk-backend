@@ -3,6 +3,7 @@ import {
   AgentArea,
   ConversationStatus,
   SenderType,
+  TicketCategory,
   TicketPriority,
   TicketStatus,
 } from '@prisma/client';
@@ -134,7 +135,8 @@ export class TechnicalDashboardService {
     scope: ReturnType<typeof buildScope>,
     monthStart: Date,
   ) {
-    const open = { ...scope, status: { notIn: CLOSED_TICKET_STATUSES } };
+    const ticketScope = { ...scope, category: TicketCategory.TECHNICAL_SUPPORT };
+    const open = { ...ticketScope, status: { notIn: CLOSED_TICKET_STATUSES } };
     const ticketSelect = {
       id: true,
       title: true,
@@ -162,18 +164,18 @@ export class TechnicalDashboardService {
         _count: { _all: true },
       }),
       this.prisma.ticket.count({
-        where: { ...scope, createdAt: { gte: monthStart } },
+        where: { ...ticketScope, createdAt: { gte: monthStart } },
       }),
       this.prisma.ticket.count({
         where: {
-          ...scope,
+          ...ticketScope,
           status: TicketStatus.RESOLVED,
           updatedAt: { gte: monthStart },
         },
       }),
       this.prisma.ticket.groupBy({
         by: ['reason'],
-        where: { ...scope, createdAt: { gte: monthStart } },
+        where: { ...ticketScope, createdAt: { gte: monthStart } },
         _count: { _all: true },
       }),
       this.prisma.ticket.findMany({
@@ -183,7 +185,7 @@ export class TechnicalDashboardService {
         select: ticketSelect,
       }),
       this.prisma.ticket.findMany({
-        where: scope,
+        where: ticketScope,
         orderBy: { createdAt: 'desc' },
         take: 6,
         select: ticketSelect,

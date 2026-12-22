@@ -93,6 +93,11 @@ enum TicketReason {
   OTHER
 }
 
+enum TicketCategory {
+  TECHNICAL_SUPPORT // Tickets de Soporte Técnico (fallas, visitas, insumos incluidos en contrato)
+  SUPPLIES // Tickets de Insumos (compras de insumos de TyM 1/2 o clientes no registrados)
+}
+
 enum EquipmentStatus {
   ACTIVE
   IN_REPAIR
@@ -483,6 +488,7 @@ model Ticket {
   status      TicketStatus   @default(OPEN)
   source      TicketSource   @default(AI_WHATSAPP)
   reason      TicketReason   @default(OTHER)
+  category    TicketCategory @default(TECHNICAL_SUPPORT)
 
   serviceOrderNumber   String? // Número de orden de servicio (ERP Tango u orden interna)
   scheduledDate        DateTime? // Fecha programada de visita técnica
@@ -498,6 +504,7 @@ model Ticket {
 
   @@index([tenantId, customerId])
   @@index([tenantId, status])
+  @@index([tenantId, category, status])
   @@map("tickets")
 }
 

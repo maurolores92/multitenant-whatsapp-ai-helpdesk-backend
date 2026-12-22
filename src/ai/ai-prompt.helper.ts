@@ -124,6 +124,9 @@ export function buildCustomerConversationContext(params: {
     internalCode?: string | null;
     clientCode?: string | null;
     codClient?: string | null;
+    machineType?: string | null;
+    hasContract?: boolean | null;
+    includeToner?: boolean | null;
     customerCompanyName?: string | null;
     customerName?: string | null;
     activeTickets?: Array<{
@@ -156,7 +159,18 @@ export function buildCustomerConversationContext(params: {
                     .join(' | ')}`
                 : '\n  -> Sin tickets abiertos actualmente para este equipo.';
 
-            return `- [ID: ${eq.id}] ${eq.name} (N°/Cod. máquina: ${eq.internalCode || eq.externalCode || 'N/A'}, codClient: ${eq.codClient || eq.clientCode || 'N/A'}, Cliente dueño: ${eq.customerCompanyName || eq.customerName || 'N/A'}, Marca: ${eq.brand || 'N/A'}, Modelo: ${eq.model || 'N/A'}, S/N: ${eq.serialNumber || 'N/A'})${openTicketsLine}`;
+            const contractParts = [
+              eq.machineType ? `Contrato/Tipo: ${eq.machineType}` : null,
+              typeof eq.includeToner === 'boolean'
+                ? `Incluye tóner: ${eq.includeToner ? 'SÍ' : 'NO'}`
+                : null,
+              typeof eq.hasContract === 'boolean'
+                ? `Tiene contrato: ${eq.hasContract ? 'SÍ' : 'NO'}`
+                : null,
+            ].filter(Boolean);
+            const contractInfo = contractParts.length > 0 ? `, ${contractParts.join(', ')}` : '';
+
+            return `- [ID: ${eq.id}] ${eq.name} (N°/Cod. máquina: ${eq.internalCode || eq.externalCode || 'N/A'}, codClient: ${eq.codClient || eq.clientCode || 'N/A'}, Cliente dueño: ${eq.customerCompanyName || eq.customerName || 'N/A'}, Marca: ${eq.brand || 'N/A'}, Modelo: ${eq.model || 'N/A'}, S/N: ${eq.serialNumber || 'N/A'}${contractInfo})${openTicketsLine}`;
           })
           .join('\n')
       : 'Pendiente: aún no se identificó el equipo. Solicita el ID/código/serie del equipo y usa la herramienta buscar_equipo_por_id.';
@@ -336,6 +350,11 @@ export async function findEquipmentAndClientByCode(
     serialNumber: string | null;
     status: string;
     codClient: string | null;
+    machineType: string | null;
+    hasContract: boolean | null;
+    includeToner: boolean | null;
+    includeParts: boolean | null;
+    includeTechnicalService: boolean | null;
     customer: {
       customerId: string;
       externalCode: string | null;
@@ -456,6 +475,12 @@ export async function findEquipmentAndClientByCode(
         serialNumber: eq.serialNumber,
         status: eq.status,
         codClient: eq.clientCode || resolvedCustomer?.externalCode || null,
+        machineType: typeof specs.machineType === 'string' ? specs.machineType : null,
+        hasContract: typeof specs.hasContract === 'boolean' ? specs.hasContract : null,
+        includeToner: typeof specs.includeToner === 'boolean' ? specs.includeToner : null,
+        includeParts: typeof specs.includeParts === 'boolean' ? specs.includeParts : null,
+        includeTechnicalService:
+          typeof specs.includeTechnicalService === 'boolean' ? specs.includeTechnicalService : null,
         customer: resolvedCustomer
           ? {
               customerId: resolvedCustomer.id,

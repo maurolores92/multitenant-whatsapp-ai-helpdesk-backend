@@ -141,8 +141,41 @@ export function mapErpEquipment(row: Record<string, any>, index: number): Normal
 
   const machineTypeName =
     typeof row?.machineType === 'object' && row.machineType !== null
-      ? pickStr(row.machineType, ['name'])
+      ? pickStr(row.machineType, ['name', 'description', 'code'])
+      : pickStr(row, ['machineType', 'contractType', 'tipoContrato', 'modality', 'modalidad']);
+
+  const machineTypeCode =
+    typeof row?.machineType === 'object' && row.machineType !== null
+      ? pickStr(row.machineType, ['code', 'id'])
       : null;
+
+  const hasContract =
+    typeof row?.machineType?.hasContract === 'boolean'
+      ? row.machineType.hasContract
+      : typeof row?.hasContract === 'boolean'
+        ? row.hasContract
+        : null;
+
+  const includeTechnicalService =
+    typeof row?.includeTechnicalService === 'boolean'
+      ? row.includeTechnicalService
+      : typeof row?.machineType?.includeTechnicalService === 'boolean'
+        ? row.machineType.includeTechnicalService
+        : null;
+
+  const includeParts =
+    typeof row?.includeParts === 'boolean'
+      ? row.includeParts
+      : typeof row?.machineType?.includeParts === 'boolean'
+        ? row.machineType.includeParts
+        : null;
+
+  const includeToner =
+    typeof row?.includeToner === 'boolean'
+      ? row.includeToner
+      : typeof row?.machineType?.includeToner === 'boolean'
+        ? row.machineType.includeToner
+        : null;
 
   const serialNumber = pickStr(row, ['serialNumber', 'serie', 'nroSerie', 'NRO_SERIE']);
 
@@ -176,15 +209,16 @@ export function mapErpEquipment(row: Record<string, any>, index: number): Normal
       legacyMachineId: row?.legacyMachineId ?? null,
       internalCode: codeStr,
       machineType: machineTypeName,
-      hasContract: row?.machineType?.hasContract ?? null,
+      machineTypeCode,
+      hasContract,
       address: row?.address ?? null,
       location: row?.location ?? null,
       copies: row?.copies ?? 0,
       isColor: Boolean(row?.isColor),
       colorCopies: row?.colorCopies ?? 0,
-      includeTechnicalService: Boolean(row?.includeTechnicalService),
-      includeParts: Boolean(row?.includeParts),
-      includeToner: Boolean(row?.includeToner),
+      includeTechnicalService,
+      includeParts,
+      includeToner,
       installationDate: row?.installationDate ?? null,
       origin: row?.origin ?? null,
     },

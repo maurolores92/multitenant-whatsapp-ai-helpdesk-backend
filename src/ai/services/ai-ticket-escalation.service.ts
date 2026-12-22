@@ -2,6 +2,7 @@ import { Injectable, Logger } from '@nestjs/common';
 import {
   ConversationStatus,
   Ticket,
+  TicketCategory,
   TicketReason,
   TicketSource,
   TicketStatus,
@@ -12,6 +13,7 @@ import { ConversationEventsPublisher } from '../../notifications/conversation-ev
 import { EscalationPayloadData } from '../ai-escalation.types';
 import { buildUnregisteredCustomerUpdate } from '../unregistered-customer.policy';
 import { buildTicketCreatedTitle, formatTicketCode } from '../ticket-notification.formatter';
+import { resolveTicketCategory } from '../ticket-category.policy';
 
 const CLOSED_STATUSES = [TicketStatus.RESOLVED, TicketStatus.CANCELLED];
 
@@ -41,10 +43,38 @@ export class AiTicketEscalationService {
   async escalate(request: EscalationRequest): Promise<Ticket> {
     await this.recordUnregisteredCustomer(request);
 
-    const openTicket = await this.findOpenTicket(request);
+    const category = await this.determineCategory(request);
+    const openTicket = await this.findOpenTicket(request, category);
     if (openTicket) return this.appendNotes(openTicket, request);
 
-    return this.createTicket(request);
+    return this.createTicket(request, category);
+  }
+
+  /** Determina si el ticket corresponde a Insumos (TyM 1/2 o no cliente) o a Soporte Técnico. */
+  private async determineCategory({
+    tenantId,
+    customerId,
+    data,
+  }: EscalationRequest): Promise<TicketCategory> {
+    const [customer, equipment] = await Promise.all([
+      this.prisma.customer.findFirst({
+        where: { id: customerId, tenantId },
+        select: { externalCode: true },
+      }),
+      data.equipmentId
+        ? this.prisma.equipment?.findFirst({
+            where: { id: data.equipmentId, tenantId },
+            select: { specifications: true },
+          })
+        : Promise.resolve(null),
+    ]);
+
+    return resolveTicketCategory({
+      aiRequestedCategory: data.ticketCategory,
+      ticketReason: data.ticketReason,
+      equipment,
+      isUnregisteredCustomer: !customer?.externalCode,
+    });
   }
 
   /** Completa el contacto de un cliente no registrado; nunca toca un cliente del ERP. */
@@ -80,12 +110,11 @@ export class AiTicketEscalationService {
     });
   }
 
-  /** Guard anti-duplicación: ticket indicado por la IA, abierto del mismo equipo o de la misma conversación. */
-  private async findOpenTicket({
-    tenantId,
-    conversationId,
-    data,
-  }: EscalationRequest) {
+  /** Guard anti-duplicación: ticket indicado por la IA, o abierto de la misma categoría/equipo/conversación. */
+  private async findOpenTicket(
+    { tenantId, conversationId, data }: EscalationRequest,
+    category: TicketCategory,
+  ) {
     const openWhere = { tenantId, status: { notIn: CLOSED_STATUSES } };
 
     if (data.existingTicketId) {
@@ -97,8 +126,8 @@ export class AiTicketEscalationService {
 
     return this.prisma.ticket.findFirst({
       where: data.equipmentId
-        ? { ...openWhere, equipmentId: data.equipmentId }
-        : { ...openWhere, conversationId },
+        ? { ...openWhere, category, equipmentId: data.equipmentId }
+        : { ...openWhere, category, conversationId },
       orderBy: { createdAt: 'desc' },
     });
   }
@@ -140,12 +169,17 @@ export class AiTicketEscalationService {
       },
     });
 
+    const ticketLink =
+      openTicket.category === TicketCategory.SUPPLIES
+        ? '/supplies-tickets'
+        : '/tickets';
+
     await this.conversationEvents.notify(conversationId, {
       tenantId,
       type: 'ticket.updated',
       title: `Nota agregada al Ticket #${formatTicketCode(updatedTicket.id)}`,
       body: noteContent,
-      link: `/tickets`,
+      link: ticketLink,
     });
 
     await this.conversationEvents.emit(
@@ -178,13 +212,16 @@ export class AiTicketEscalationService {
     return updatedTicket;
   }
 
-  private async createTicket({
-    tenantId,
-    agentId,
-    conversationId,
-    customerId,
-    data,
-  }: EscalationRequest): Promise<Ticket> {
+  private async createTicket(
+    {
+      tenantId,
+      agentId,
+      conversationId,
+      customerId,
+      data,
+    }: EscalationRequest,
+    category: TicketCategory,
+  ): Promise<Ticket> {
     await this.prisma.conversation.update({
       where: { id: conversationId },
       data: {
@@ -192,6 +229,9 @@ export class AiTicketEscalationService {
         aiDiagnostic: data.diagnosticSummary,
       },
     });
+
+    const isSupplies = category === TicketCategory.SUPPLIES;
+    const titlePrefix = isSupplies ? 'Insumos WhatsApp' : 'Incidencia WhatsApp';
 
     const ticket = await this.prisma.ticket.create({
       data: {
@@ -204,14 +244,17 @@ export class AiTicketEscalationService {
           ? null
           : data.reportedEquipment || null,
         problemTypeId: data.problemTypeId || null,
-        title: `Incidencia WhatsApp: ${data.reason.slice(0, 80)}`,
+        title: `${titlePrefix}: ${data.reason.slice(0, 80)}`,
         description: data.reason,
         aiDiagnostic: data.diagnosticSummary,
         serviceType: data.serviceType,
         priority: data.priority,
         status: TicketStatus.OPEN,
         source: TicketSource.AI_WHATSAPP,
-        reason: data.ticketReason || TicketReason.OTHER,
+        reason: isSupplies
+          ? TicketReason.TONER_SUPPLIES
+          : data.ticketReason || TicketReason.OTHER,
+        category,
       },
     });
 
@@ -227,9 +270,10 @@ export class AiTicketEscalationService {
         ticketId: ticket.id,
         serviceType: data.serviceType,
         isUnregisteredCustomer: !customer?.externalCode,
+        category,
       }),
       body: data.diagnosticSummary,
-      link: `/tickets`,
+      link: isSupplies ? '/supplies-tickets' : '/tickets',
     });
 
     await this.conversationEvents.emit(
@@ -251,6 +295,7 @@ export class AiTicketEscalationService {
       entityId: ticket.id,
       payload: {
         conversationId,
+        category,
         serviceType: data.serviceType,
         priority: data.priority,
         problemTypeId: data.problemTypeId || null,
@@ -259,7 +304,7 @@ export class AiTicketEscalationService {
     });
 
     this.logger.log(
-      `[AI Handoff] Conversación ${conversationId} -> Ticket creado: ${ticket.id}`,
+      `[AI Handoff] Conversación ${conversationId} -> Ticket ${category} creado: ${ticket.id}`,
     );
     return ticket;
   }

@@ -7,6 +7,7 @@ export const PERMISSIONS = {
   MANAGE_TECHNICAL_WHATSAPP: 'MANAGE_TECHNICAL_WHATSAPP',
   MANAGE_ERP_SYNC: 'MANAGE_ERP_SYNC',
   MANAGE_VIP_CONTACTS: 'MANAGE_VIP_CONTACTS',
+  MANAGE_SUPPLIES_TICKETS: 'MANAGE_SUPPLIES_TICKETS',
 
   // Módulo Contadores
   ACCESS_ACCOUNTING_CHATS: 'ACCESS_ACCOUNTING_CHATS',
@@ -70,6 +71,13 @@ export const PERMISSION_DEFINITIONS = [
     name: 'Clientes VIP',
     description:
       'Permite gestionar los Clientes VIP de Soporte Técnico a los que la IA no les responde',
+    category: 'technical_service',
+  },
+  {
+    code: PERMISSIONS.MANAGE_SUPPLIES_TICKETS,
+    name: 'Tickets de Insumos',
+    description:
+      'Permite ver y gestionar los tickets de compra de insumos (TyM 1/2 y no clientes)',
     category: 'technical_service',
   },
   {
@@ -181,6 +189,7 @@ export const TECHNICAL_SERVICE_BUNDLE: PermissionCode[] = [
   PERMISSIONS.MANAGE_EQUIPMENT,
   PERMISSIONS.CREATE_TICKET,
   PERMISSIONS.UPDATE_TICKET,
+  PERMISSIONS.MANAGE_SUPPLIES_TICKETS,
   PERMISSIONS.MANAGE_ERP_SYNC,
   PERMISSIONS.MANAGE_VIP_CONTACTS,
   PERMISSIONS.MANAGE_TECHNICAL_WHATSAPP,
@@ -204,6 +213,7 @@ export const AI_TRAINING_PERMISSIONS: PermissionCode[] = [
 /** Permisos de configuración avanzada de módulos (desactivados por defecto para operadores nuevos). */
 export const MODULE_CONFIG_PERMISSIONS: PermissionCode[] = [
   ...AI_TRAINING_PERMISSIONS,
+  PERMISSIONS.MANAGE_SUPPLIES_TICKETS,
   PERMISSIONS.MANAGE_TECHNICAL_WHATSAPP,
   PERMISSIONS.MANAGE_ERP_SYNC,
   PERMISSIONS.MANAGE_VIP_CONTACTS,

@@ -1,6 +1,7 @@
 import {
   ServiceType,
   Ticket,
+  TicketCategory,
   TicketPriority,
   TicketReason,
 } from '@prisma/client';
@@ -25,14 +26,20 @@ describe('AiTicketEscalationService', () => {
     diagnosticSummary: 'Atasco de papel recurrente',
   };
 
-  const buildService = (customer: {
-    name: string;
-    externalCode: string | null;
-  }) => {
+  const buildService = (
+    customer: {
+      name: string;
+      externalCode: string | null;
+    },
+    equipment: { specifications?: unknown } | null = null,
+  ) => {
     const prisma = {
       customer: {
         findFirst: jest.fn().mockResolvedValue(customer),
         update: jest.fn(),
+      },
+      equipment: {
+        findFirst: jest.fn().mockResolvedValue(equipment),
       },
       ticket: {
         findFirst: jest.fn().mockResolvedValue(null),
@@ -187,5 +194,71 @@ describe('AiTicketEscalationService', () => {
       where: { id: 'ticket-0001' },
       data: expect.objectContaining({ reportedEquipment: 'HP M428' }),
     });
+  });
+
+  it('debe crear ticket en categoría SUPPLIES cuando un cliente TyM o no registrado solicita insumos', async () => {
+    const { prisma, events, service } = buildService(
+      { name: 'Estudio Sur', externalCode: 'C-0999' },
+      { specifications: { machineType: 'TyM 1', includeToner: false } },
+    );
+
+    await service.escalate({
+      tenantId: 'tenant-1',
+      conversationId: 'conv-1',
+      customerId: 'erp-1',
+      data: {
+        ...baseData,
+        reason: 'Compra de tóner negro',
+        ticketReason: TicketReason.TONER_SUPPLIES,
+        ticketCategory: TicketCategory.SUPPLIES,
+        equipmentId: 'eq-tym-1',
+      },
+    });
+
+    expect(prisma.ticket.create).toHaveBeenCalledWith({
+      data: expect.objectContaining({
+        category: TicketCategory.SUPPLIES,
+        reason: TicketReason.TONER_SUPPLIES,
+      }),
+    });
+    expect(events.notify).toHaveBeenCalledWith(
+      'conv-1',
+      expect.objectContaining({
+        link: '/supplies-tickets',
+        title: 'Pedido de Insumos #0001 creado por IA',
+      }),
+    );
+  });
+
+  it('debe mantener en TECHNICAL_SUPPORT un pedido de tóner si el equipo es Full Service (includeToner=true)', async () => {
+    const { prisma, events, service } = buildService(
+      { name: 'Copias Full', externalCode: 'C-0100' },
+      { specifications: { machineType: 'Full Service', includeToner: true } },
+    );
+
+    await service.escalate({
+      tenantId: 'tenant-1',
+      conversationId: 'conv-1',
+      customerId: 'erp-1',
+      data: {
+        ...baseData,
+        reason: 'Necesita tóner',
+        ticketReason: TicketReason.TONER_SUPPLIES,
+        ticketCategory: TicketCategory.SUPPLIES,
+        equipmentId: 'eq-full-1',
+      },
+    });
+
+    expect(prisma.ticket.create).toHaveBeenCalledWith({
+      data: expect.objectContaining({
+        category: TicketCategory.TECHNICAL_SUPPORT,
+      }),
+    });
+    expect(events.notify).toHaveBeenCalledWith(
+      'conv-1',
+      expect.objectContaining({
+        link: '/tickets',
+      }),
+    );
   });
 });

@@ -675,11 +675,30 @@ export class ErpSyncService implements OnModuleInit, OnModuleDestroy {
         `[HelpCopies ERP] ✔ Conexión exitosa para tenant ${tenantId} | Clientes: ${customersProbe.detected} | Equipos: ${equipmentsProbe.detected} | Problemas: ${problemsProbe.detected}`,
       );
 
+      const detectedContractTypes = Array.from(
+        new Set(
+          equipmentsProbe.items
+            .map((row) => mapErpEquipment(row, 0)?.specifications)
+            .filter(Boolean)
+            .map((spec) => {
+              const label = spec!.machineType || 'Sin tipo';
+              const tonerTag =
+                spec!.includeToner === true
+                  ? 'incluye tóner'
+                  : spec!.includeToner === false
+                    ? 'sin tóner'
+                    : 'tóner N/D';
+              return `${label} (${tonerTag})`;
+            }),
+        ),
+      ).slice(0, 12);
+
       return {
         connected: true,
         customersDetected: customersProbe.detected,
         equipmentsDetected: equipmentsProbe.detected,
         problemsDetected: problemsProbe.detected,
+        detectedContractTypes,
         sampleKeys: {
           customer: customersProbe.items[0] ? Object.keys(customersProbe.items[0]).slice(0, 8) : [],
           equipment: equipmentsProbe.items[0] ? Object.keys(equipmentsProbe.items[0]).slice(0, 8) : [],
