@@ -7,7 +7,7 @@ import {
   OnModuleDestroy,
 } from '@nestjs/common';
 import { HttpService } from '@nestjs/axios';
-import { Prisma } from '@prisma/client';
+import { EquipmentStatus, Prisma } from '@prisma/client';
 import { firstValueFrom } from 'rxjs';
 import { PrismaService } from '../prisma/prisma.service';
 import { AuditService } from '../audit/audit.service';
@@ -530,6 +530,7 @@ export class ErpSyncService implements OnModuleInit, OnModuleDestroy {
           address: mapped.address ?? existing.address,
           locality: mapped.locality ?? existing.locality,
           notes: mapped.notes ?? existing.notes,
+          isActive: true,
         },
       });
       customerIdByCode.set(mapped.externalCode, updated.id);
@@ -567,6 +568,86 @@ export class ErpSyncService implements OnModuleInit, OnModuleDestroy {
    * Guarda el tipo de contrato y la cobertura de cada equipo en `ErpMachineSnapshot`, con las mismas
    * filas ya descargadas para los equipos. Si falla, la sincronización sigue y queda como PARTIAL.
    */
+  /**
+   * Da de baja clientes, equipos y problemas del ERP que ya no llegan (inactivos o borrados allá).
+   * No se borran: tienen tickets y conversaciones. Una lista vacía no da de baja nada, porque
+   * indica una falla del ERP y no que todo esté inactivo. Lo creado en WhatsApp IA no se toca.
+   */
+  private async deactivateMissing(
+    tenantId: string,
+    received: {
+      customersRaw: Record<string, any>[];
+      equipmentsRaw: Record<string, unknown>[];
+      problemsRaw: Record<string, any>[];
+      customerIdByCode: Map<string, string>;
+    },
+    summary: {
+      customersDeactivated: number;
+      equipmentsDeactivated: number;
+      problemsDeactivated: number;
+      errors: string[];
+    },
+  ) {
+    try {
+      if (received.customersRaw.length > 0) {
+        const activeIds = Array.from(
+          new Set(received.customerIdByCode.values()),
+        );
+        const { count } = await this.prisma.customer.updateMany({
+          where: {
+            tenantId,
+            externalCode: { not: null },
+            isActive: true,
+            id: { notIn: activeIds },
+          },
+          data: { isActive: false },
+        });
+        summary.customersDeactivated = count;
+      }
+
+      if (received.equipmentsRaw.length > 0) {
+        const activeCodes = received.equipmentsRaw
+          .map((row) => mapErpMachineToEquipment(row)?.externalCode)
+          .filter((code): code is string => Boolean(code));
+        const { count } = await this.prisma.equipment.updateMany({
+          where: {
+            tenantId,
+            externalCode: { not: null, notIn: activeCodes },
+            status: { not: EquipmentStatus.DECOMMISSIONED },
+          },
+          data: { status: EquipmentStatus.DECOMMISSIONED },
+        });
+        summary.equipmentsDeactivated = count;
+      }
+
+      if (received.problemsRaw.length > 0) {
+        const activeCodes = received.problemsRaw
+          .map((row) => mapErpProblem(row)?.externalCode)
+          .filter((code): code is string => Boolean(code));
+        const { count } = await this.prisma.problemType.updateMany({
+          where: {
+            tenantId,
+            externalCode: { not: null, notIn: activeCodes },
+            isActive: true,
+          },
+          data: { isActive: false },
+        });
+        summary.problemsDeactivated = count;
+      }
+
+      this.reportSyncProgress({
+        tenantId,
+        stage: 'save_snapshots',
+        level: 'success',
+        message: `✔ Dados de baja por estar inactivos en el ERP: ${summary.customersDeactivated} clientes, ${summary.equipmentsDeactivated} equipos y ${summary.problemsDeactivated} problemas.`,
+        progress: 99,
+      });
+    } catch (error: unknown) {
+      const detail = this.extractErpErrorMessage(error);
+      summary.errors.push(`Baja de inactivos: ${detail}`);
+    }
+  }
+
   private async saveMachineSnapshots(
     tenantId: string,
     rows: Record<string, unknown>[],
@@ -729,6 +810,9 @@ export class ErpSyncService implements OnModuleInit, OnModuleDestroy {
       equipmentsOrphan: 0,
       problemsCreated: 0,
       problemsUpdated: 0,
+      customersDeactivated: 0,
+      equipmentsDeactivated: 0,
+      problemsDeactivated: 0,
       snapshotsSaved: 0,
       snapshotsRemoved: 0,
       errors: [] as string[],
@@ -985,6 +1069,13 @@ export class ErpSyncService implements OnModuleInit, OnModuleDestroy {
 
       // 4. Tipo de contrato y cobertura de cada equipo (mismas filas del paso 2)
       await this.saveMachineSnapshots(tenantId, equipmentsRaw, summary);
+
+      // 5. El ERP envía solo lo activo: lo que dejó de llegar se da de baja
+      await this.deactivateMissing(
+        tenantId,
+        { customersRaw, equipmentsRaw, problemsRaw, customerIdByCode },
+        summary,
+      );
 
       await this.prisma.erpIntegration.update({
         where: { tenantId },

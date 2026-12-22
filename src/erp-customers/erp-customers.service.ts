@@ -1,5 +1,5 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
-import { Prisma, TicketStatus } from '@prisma/client';
+import { EquipmentStatus, Prisma, TicketStatus } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { ListErpCustomersDto } from './dto/list-erp-customers.dto';
 import {
@@ -17,6 +17,11 @@ const CLOSED_TICKET_STATUSES = [TicketStatus.RESOLVED, TicketStatus.CANCELLED];
  * Consulta de clientes, equipos y contratos tal como quedaron guardados en WhatsApp IA en la
  * última sincronización diaria con el ERP. Nunca consulta al ERP.
  */
+/** Los equipos dados de baja (inactivos en el ERP) no se muestran. */
+const ACTIVE_EQUIPMENT: Prisma.EquipmentWhereInput = {
+  status: { not: EquipmentStatus.DECOMMISSIONED },
+};
+
 @Injectable()
 export class ErpCustomersService {
   constructor(private readonly prisma: PrismaService) {}
@@ -43,7 +48,7 @@ export class ErpCustomersService {
           machineSnapshots: { select: { contractKind: true } },
           _count: {
             select: {
-              equipments: true,
+              equipments: { where: ACTIVE_EQUIPMENT },
               tickets: { where: { status: { notIn: CLOSED_TICKET_STATUSES } } },
             },
           },
@@ -80,6 +85,7 @@ export class ErpCustomersService {
       where: { id, tenantId },
       include: {
         equipments: {
+          where: ACTIVE_EQUIPMENT,
           orderBy: { name: 'asc' },
           include: { snapshot: true },
         },
@@ -138,6 +144,7 @@ export class ErpCustomersService {
 
     return {
       tenantId,
+      isActive: true,
       externalCode: query.origin === 'whatsapp' ? null : { not: null },
       ...(query.contractKind
         ? { machineSnapshots: { some: { contractKind: query.contractKind } } }

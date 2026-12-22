@@ -4,6 +4,7 @@ import {
   AiRuleCategory,
   AiTrainingExample,
   Equipment,
+  EquipmentStatus,
   Message,
   ProblemType,
   SenderType,
@@ -434,6 +435,8 @@ export async function findEquipmentAndClientByCode(
   let equipments = await prisma.equipment.findMany({
     where: {
       tenantId,
+      // Los equipos dados de baja en el ERP (inactivos) no se ofrecen al cliente
+      status: { not: EquipmentStatus.DECOMMISSIONED },
       OR: [
         { specifications: { path: ['internalCode'], equals: clean } },
         { specifications: { path: ['internalCode'], equals: strippedZeros } },
@@ -459,6 +462,7 @@ export async function findEquipmentAndClientByCode(
     equipments = await prisma.equipment.findMany({
       where: {
         tenantId,
+        status: { not: EquipmentStatus.DECOMMISSIONED },
         OR: [
           { serialNumber: { equals: clean, mode: 'insensitive' } },
           { id: clean },
@@ -498,6 +502,7 @@ export async function findEquipmentAndClientByCode(
         const byCod = await prisma.customer.findFirst({
           where: {
             tenantId,
+            isActive: true,
             OR: [{ externalCode: cleanCod }, { externalCode: strippedCod }],
           },
         });

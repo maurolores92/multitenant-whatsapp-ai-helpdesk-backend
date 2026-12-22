@@ -354,6 +354,8 @@ model Customer {
   address      String?
   locality     String?
   notes        String? @db.Text
+  /// false = el ERP dejó de enviarlo (inactivo en Tango). Los clientes creados desde WhatsApp quedan en true.
+  isActive     Boolean @default(true)
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -366,6 +368,7 @@ model Customer {
   @@unique([tenantId, phone])
   @@index([tenantId, phone])
   @@index([tenantId, externalCode])
+  @@index([tenantId, isActive])
   @@map("customers")
 }
 
