@@ -120,6 +120,7 @@ describe('decideOutreach', () => {
   it('no debe volver a escribirle hoy a quien respondió hoy sin el contador', () => {
     const repliedToday = {
       ...CLIENT,
+      hasReplied: true,
       lastAiMessageAt: ar(2, 9),
       lastOutreachLevel: 0,
       lastReplyAt: ar(2, 10),
@@ -133,6 +134,7 @@ describe('decideOutreach', () => {
   it('debe volver a escribirle al día siguiente a quien respondió sin el contador', () => {
     const repliedYesterday = {
       ...CLIENT,
+      hasReplied: true,
       lastAiMessageAt: ar(2, 9),
       lastOutreachLevel: 0,
       lastReplyAt: ar(2, 10),
@@ -141,5 +143,19 @@ describe('decideOutreach', () => {
     const result = decideAt(repliedYesterday, ar(3, 9));
 
     expect(result).toEqual({ kind: 'INSISTENCE', insistenceNumber: 1 });
+  });
+
+  it('debe volver a escribirle hoy si un operador reinició "Respondió" después de su respuesta', () => {
+    const resetToday = {
+      ...CLIENT,
+      hasReplied: false,
+      lastAiMessageAt: ar(2, 9),
+      lastOutreachLevel: null,
+      lastReplyAt: ar(2, 10),
+    };
+
+    const result = decideAt(resetToday, ar(2, 17));
+
+    expect(result).toEqual({ kind: 'INITIAL' });
   });
 });
