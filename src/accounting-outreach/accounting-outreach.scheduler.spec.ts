@@ -103,16 +103,18 @@ describe('AccountingOutreachScheduler', () => {
     ]);
   });
 
-  it('debe enviar la insistencia nivel 1 el segundo día solo a quien no recibió el envío de ese horario', async () => {
+  it('debe enviar la insistencia nivel 1 en el horario siguiente solo a quien no recibió el envío de ese horario', async () => {
     const pending = client({
       id: 'pendiente',
-      unansweredCount: 2,
+      unansweredCount: 1,
       lastAiMessageAt: ar(1, 17),
+      lastOutreachLevel: 0,
     });
     const alreadySent = client({
       id: 'ya-enviado',
-      unansweredCount: 3,
+      unansweredCount: 2,
       lastAiMessageAt: ar(2, 9),
+      lastOutreachLevel: 1,
     });
     const { sender, scheduler } = build([pending, alreadySent]);
 

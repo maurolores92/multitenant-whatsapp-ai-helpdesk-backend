@@ -31,7 +31,8 @@ interface ReplyParams {
 /**
  * Respuestas de clientes en la línea de Contadores. No hay conversación con IA:
  * - BAJA / ALTA (solo esa palabra) dan de baja o de alta al cliente y se le confirma.
- * - La primera respuesta del mes marca "Respondió" y recibe el mensaje final (salvo que esté dado de baja);
+ * - La primera respuesta del mes marca "Respondió", corta los envíos programados y recibe la respuesta
+ *   automática (ej. "Muchas gracias por responder."), salvo que esté dado de baja;
  *   las siguientes solo se registran.
  */
 @Injectable()
@@ -82,18 +83,18 @@ export class AccountingReplyService {
     const config = await this.prisma.accountingOutreachConfig.findUnique({
       where: { agentId },
     });
-    const finalBody = config?.isEnabled
+    const autoReply = config?.isEnabled
       ? parseOutreachMessages(config.messages).final.body.trim()
       : '';
-    if (!finalBody) return;
+    if (!autoReply) return;
 
     await this.sendText(
       params,
       client,
-      renderOutreachBody(finalBody, client.name),
+      renderOutreachBody(autoReply, client.name),
     );
     this.logger.log(
-      `[Contadores] ${client.name} respondió: mensaje final enviado`,
+      `[Contadores] ${client.name} respondió: respuesta automática enviada`,
     );
   }
 

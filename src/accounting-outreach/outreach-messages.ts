@@ -11,9 +11,18 @@ export interface OutreachTemplateMessage {
 export interface OutreachMessages {
   initial: OutreachTemplateMessage;
   insistences: OutreachTemplateMessage[];
-  /** Se envía como texto libre: el cliente acaba de responder (ventana de 24 h abierta) */
+  /**
+   * Respuesta automática: texto libre que se envía cuando el cliente responde a cualquiera de los
+   * mensajes programados (ventana de 24 h abierta). Se guarda como `final` por compatibilidad.
+   */
   final: { body: string };
 }
+
+/** Mensajes programados por ciclo: el inicial y hasta 2 insistencias, uno por horario de envío. */
+export const MAX_OUTREACH_MESSAGES = 3;
+export const MAX_INSISTENCES = MAX_OUTREACH_MESSAGES - 1;
+/** Texto sugerido de la respuesta automática cuando todavía no se configuró. */
+export const DEFAULT_AUTO_REPLY = 'Muchas gracias por responder.';
 
 const DEFAULT_LANGUAGE = 'es_AR';
 
@@ -44,14 +53,16 @@ export const parseOutreachMessages = (value: unknown): OutreachMessages => {
   return {
     initial: toTemplate(raw.initial),
     insistences: Array.isArray(raw.insistences)
-      ? raw.insistences.map(toTemplate)
+      ? raw.insistences.slice(0, MAX_INSISTENCES).map(toTemplate)
       : [],
-    final: { body: typeof finalRaw.body === 'string' ? finalRaw.body : '' },
+    final: {
+      body: typeof finalRaw.body === 'string' ? finalRaw.body : DEFAULT_AUTO_REPLY,
+    },
   };
 };
 
 /**
- * Plantilla de insistencia por nivel (1 = insistencia nivel 1, que se envía el 2.º día de campaña).
+ * Plantilla de insistencia por nivel (1 = insistencia nivel 1, que se envía en el 2.º horario de campaña).
  * Si hay menos plantillas que niveles, se repite la última.
  */
 export const pickInsistenceMessage = (

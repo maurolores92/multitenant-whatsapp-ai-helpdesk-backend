@@ -700,9 +700,9 @@ model AccountingOutreachConfig {
 
   isEnabled      Boolean   @default(false)
   firstSendDay   Int       @default(1) // Día del mes en que empieza la campaña (1-28)
-  sendDays       Int       @default(4) // Días seguidos de campaña: día 1 = inicial, día N = insistencia N-1
+  sendDays       Int       @default(4) // Días seguidos de campaña; los mensajes avanzan de a uno por horario (máx. 3)
   sendTimes      String[]  @default(["09:00", "17:00"]) // Horarios de envío de cada día, hora argentina HH:mm
-  messages       Json      @default("{}") // { initial, insistences[], final }
+  messages       Json      @default("{}") // { initial, insistences[] (máx. 2), final = respuesta automática }
   lastRunAt      DateTime? // Última ejecución con envíos o error
   lastRunSummary String? // Resultado de esa ejecución (ej. "12 enviados" o el error de Meta)
 

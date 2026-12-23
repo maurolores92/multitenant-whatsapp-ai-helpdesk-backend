@@ -23,7 +23,7 @@ export class OutreachTemplateMessageDto {
   body: string;
 }
 
-/** Mensaje final: texto libre (el cliente acaba de responder). */
+/** Respuesta automática: texto libre (el cliente acaba de responder). */
 export class OutreachFinalMessageDto {
   @IsString()
   @MaxLength(1024)

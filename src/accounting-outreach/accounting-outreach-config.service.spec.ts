@@ -8,7 +8,7 @@ import { UpdateOutreachConfigDto } from './dto/update-outreach-config.dto';
 const DTO: UpdateOutreachConfigDto = {
   isEnabled: true,
   firstSendDay: 1,
-  sendDays: 2,
+  sendDays: 1,
   sendTimes: ['17:00', '09:00'],
   messages: {
     initial: {
@@ -54,7 +54,7 @@ describe('AccountingOutreachConfigService', () => {
     );
   });
 
-  it('no debe activar los envíos si falta una plantilla o el mensaje final', async () => {
+  it('no debe activar los envíos si falta una plantilla o la respuesta automática', async () => {
     const { prisma, service } = build(AgentArea.ACCOUNTING);
     const incomplete = {
       ...DTO,
@@ -85,7 +85,7 @@ describe('AccountingOutreachConfigService', () => {
     expect(prisma.accountingOutreachConfig.upsert).toHaveBeenCalled();
   });
 
-  it('debe guardar los horarios ordenados y solo las insistencias de los días de campaña', async () => {
+  it('debe guardar los horarios ordenados y solo las insistencias que se alcanzan a enviar', async () => {
     const { prisma, service } = build(AgentArea.ACCOUNTING);
     const extraLevel = {
       ...DTO.messages.insistences[0],

@@ -42,14 +42,18 @@ describe('decideOutreach', () => {
     expect(atNine).toEqual({ kind: 'INITIAL' });
   });
 
-  it('debe volver a escribir el mismo día en el segundo horario si no respondió', () => {
-    const sentAtNine = { ...CLIENT, lastAiMessageAt: ar(1, 9, 2) };
+  it('debe enviar la insistencia nivel 1 en el horario siguiente si no respondió', () => {
+    const sentAtNine = {
+      ...CLIENT,
+      lastAiMessageAt: ar(1, 9, 2),
+      lastOutreachLevel: 0,
+    };
 
     const atNoon = decideAt(sentAtNine, ar(1, 12));
     const atFive = decideAt(sentAtNine, ar(1, 17));
 
     expect(atNoon).toBeNull();
-    expect(atFive).toEqual({ kind: 'INITIAL' });
+    expect(atFive).toEqual({ kind: 'INSISTENCE', insistenceNumber: 1 });
   });
 
   it('no debe repetir el envío dentro del mismo horario', () => {
@@ -60,21 +64,28 @@ describe('decideOutreach', () => {
     expect(result).toBeNull();
   });
 
-  it('debe enviar la insistencia del nivel que corresponde a cada día de campaña', () => {
-    const sentYesterday = (day: number) => ({
+  it('debe avanzar un mensaje por horario aunque cambie el día', () => {
+    const afterInsistence1 = {
       ...CLIENT,
-      lastAiMessageAt: ar(day - 1, 17),
-    });
+      lastAiMessageAt: ar(1, 17),
+      lastOutreachLevel: 1,
+    };
 
-    const levels = [2, 3, 4].map((day) =>
-      decideAt(sentYesterday(day), ar(day, 9)),
-    );
+    const nextMorning = decideAt(afterInsistence1, ar(2, 9));
 
-    expect(levels).toEqual([
-      { kind: 'INSISTENCE', insistenceNumber: 1 },
-      { kind: 'INSISTENCE', insistenceNumber: 2 },
-      { kind: 'INSISTENCE', insistenceNumber: 3 },
-    ]);
+    expect(nextMorning).toEqual({ kind: 'INSISTENCE', insistenceNumber: 2 });
+  });
+
+  it('no debe enviar más de 3 mensajes por ciclo', () => {
+    const afterThird = {
+      ...CLIENT,
+      lastAiMessageAt: ar(2, 9),
+      lastOutreachLevel: 2,
+    };
+
+    const result = decideAt(afterThird, ar(2, 17));
+
+    expect(result).toBeNull();
   });
 
   it('no debe escribir antes ni después de los días de campaña', () => {

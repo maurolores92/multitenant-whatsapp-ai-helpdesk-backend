@@ -14,12 +14,11 @@ import {
   OutreachFinalMessageDto,
   OutreachTemplateMessageDto,
 } from './outreach-message.dto';
+import { MAX_INSISTENCES } from '../outreach-messages';
 
 const TIME_OF_DAY = /^([01]\d|2[0-3]):[0-5]\d$/;
 export const MAX_SEND_DAYS = 10;
 export const MAX_SEND_TIMES = 4;
-/** Un nivel de insistencia por cada día de campaña después del primero */
-export const MAX_INSISTENCES = MAX_SEND_DAYS - 1;
 
 export class OutreachMessagesDto {
   @ValidateNested()
@@ -47,7 +46,7 @@ export class UpdateOutreachConfigDto {
   @Max(28)
   firstSendDay: number;
 
-  /** Día 1 = mensaje inicial; cada día siguiente, un nivel de insistencia */
+  /** Días de la campaña; los mensajes avanzan de a uno por horario de envío */
   @IsInt()
   @Min(1)
   @Max(MAX_SEND_DAYS)

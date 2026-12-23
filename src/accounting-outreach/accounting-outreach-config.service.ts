@@ -6,14 +6,18 @@ import {
 import { AgentArea, Prisma } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { AuditService } from '../audit/audit.service';
-import { OutreachMessages, parseOutreachMessages } from './outreach-messages';
+import {
+  MAX_OUTREACH_MESSAGES,
+  OutreachMessages,
+  parseOutreachMessages,
+} from './outreach-messages';
 import { UpdateOutreachConfigDto } from './dto/update-outreach-config.dto';
 
 const DEFAULT_CONFIG = {
   isEnabled: false,
   firstSendDay: 1,
-  sendDays: 4,
-  sendTimes: ['09:00', '17:00'],
+  sendDays: 1,
+  sendTimes: ['09:00', '13:00', '17:00'],
   lastRunAt: null,
   lastRunSummary: null,
 };
@@ -33,20 +37,26 @@ const normalizeSchedule = (dto: UpdateOutreachConfigDto) => {
   return sendTimes;
 };
 
+/** Cuántos mensajes programados alcanza a recibir un cliente: uno por horario, hasta 3. */
+export const reachableMessages = (sendDays: number, sendTimesCount: number) =>
+  Math.min(MAX_OUTREACH_MESSAGES, sendDays * sendTimesCount);
+
 /** Para activar los envíos, cada mensaje que el sistema puede mandar tiene que estar completo. */
 const assertReadyToEnable = (
   dto: UpdateOutreachConfigDto,
   messages: OutreachMessages,
+  sendTimesCount: number,
 ) => {
   const problems: string[] = [];
   if (!messages.initial.templateName)
     problems.push('la plantilla de Meta del mensaje inicial');
-  const levels = dto.sendDays - 1;
+  const levels = reachableMessages(dto.sendDays, sendTimesCount) - 1;
   for (let level = 1; level <= levels; level += 1) {
     if (!messages.insistences[level - 1]?.templateName)
       problems.push(`la plantilla de Meta de la insistencia nivel ${level}`);
   }
-  if (!messages.final.body.trim()) problems.push('el texto del mensaje final');
+  if (!messages.final.body.trim())
+    problems.push('el texto de la respuesta automática');
 
   if (problems.length > 0) {
     throw new BadRequestException(
@@ -56,7 +66,8 @@ const assertReadyToEnable = (
 };
 
 /**
- * Configuración de los envíos programados de un módulo de Contadores (días, horas, insistencias y textos).
+ * Configuración de los envíos programados de un módulo de Contadores (días, horas, hasta 3 mensajes y
+ * la respuesta automática).
  */
 @Injectable()
 export class AccountingOutreachConfigService {
@@ -88,8 +99,11 @@ export class AccountingOutreachConfigService {
     await this.findAccountingAgent(tenantId, agentId);
     const messages = parseOutreachMessages(dto.messages);
     const sendTimes = normalizeSchedule(dto);
-    const insistences = messages.insistences.slice(0, dto.sendDays - 1);
-    if (dto.isEnabled) assertReadyToEnable(dto, messages);
+    const insistences = messages.insistences.slice(
+      0,
+      reachableMessages(dto.sendDays, sendTimes.length) - 1,
+    );
+    if (dto.isEnabled) assertReadyToEnable(dto, messages, sendTimes.length);
 
     const data = {
       isEnabled: dto.isEnabled,
