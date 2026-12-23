@@ -21,6 +21,7 @@ const buildService = (
       findFirst: jest.fn().mockResolvedValue(options.reading ?? null),
       findMany: jest.fn().mockResolvedValue(options.remaining ?? []),
       delete: jest.fn(),
+      update: jest.fn(),
     },
   };
   const audit = { log: jest.fn() };
@@ -94,6 +95,89 @@ describe('AccountingCounterService', () => {
       where: { id: 'c-1' },
       data: { counterReceivedAt: null },
     });
+  });
+
+  it('un contador por revisar no corta los envíos del mes', async () => {
+    const { prisma, service } = buildService({
+      id: 'c-1',
+      counterReceivedAt: null,
+    });
+
+    await service.addCounters({
+      tenantId: 'tenant-1',
+      clientId: 'c-1',
+      values: [4532],
+      source: AccountingCounterSource.WHATSAPP,
+      reviewReason: 'Es menor que el contador anterior',
+    });
+
+    const [[createArgs]] = prisma.accountingCounterReading.createMany.mock
+      .calls as [[{ data: { status: string; reviewReason: string }[] }]];
+    expect(createArgs.data[0].status).toBe('PENDING_REVIEW');
+    expect(prisma.accountingClient.update).not.toHaveBeenCalled();
+  });
+
+  it('al confirmar un contador por revisar deja de escribirle al cliente', async () => {
+    const { prisma, service } = buildService(
+      { id: 'c-1', counterReceivedAt: null },
+      {
+        reading: {
+          id: 'r-1',
+          value: 45320,
+          cycleMonth: currentCycle,
+          createdByUserId: null,
+        },
+      },
+    );
+
+    await service.confirmCounter('tenant-1', 'c-1', 'r-1', 'user-1');
+
+    expect(prisma.accountingCounterReading.update).toHaveBeenCalledWith({
+      where: { id: 'r-1' },
+      data: {
+        status: 'CONFIRMED',
+        reviewReason: null,
+        createdByUserId: 'user-1',
+      },
+    });
+    const [[updateArgs]] = prisma.accountingClient.update.mock.calls as [
+      [{ data: { counterReceivedAt: Date } }],
+    ];
+    expect(updateArgs.data.counterReceivedAt).toBeInstanceOf(Date);
+  });
+
+  it('si solo quedan contadores por revisar, el cliente vuelve a recibir mensajes', async () => {
+    const { prisma, service } = buildService(
+      { id: 'c-1', counterReceivedAt: new Date() },
+      {
+        reading: { id: 'r-1', value: 45320, cycleMonth: currentCycle },
+        remaining: [{ id: 'r-2', status: 'PENDING_REVIEW' }],
+      },
+    );
+
+    await service.removeCounter('tenant-1', 'c-1', 'r-1');
+
+    expect(prisma.accountingClient.update).toHaveBeenCalledWith({
+      where: { id: 'c-1' },
+      data: { counterReceivedAt: null },
+    });
+  });
+
+  it('busca los contadores confirmados del último mes que los tiene', async () => {
+    jest.useFakeTimers().setSystemTime(new Date('2026-12-23T15:00:00Z'));
+    const { prisma, service } = buildService({ id: 'c-1' });
+    prisma.accountingCounterReading.findFirst.mockResolvedValue({
+      cycleMonth: '2026-10',
+    });
+    prisma.accountingCounterReading.findMany.mockResolvedValue([
+      { value: 1000 },
+      { value: 98000 },
+    ]);
+
+    const previous = await service.findPreviousCounters('tenant-1', 'c-1');
+    jest.useRealTimers();
+
+    expect(previous).toEqual({ values: [1000, 98000], monthsAgo: 2 });
   });
 
   it('no debe tocar clientes de otra compañía', async () => {

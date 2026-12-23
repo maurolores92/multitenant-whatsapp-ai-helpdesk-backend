@@ -4,7 +4,7 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
-import { Prisma } from '@prisma/client';
+import { AccountingCounterStatus, Prisma } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { readArgentinaClock } from '../accounting-outreach/argentina-clock';
 import { AuditService } from '../audit/audit.service';
@@ -13,7 +13,11 @@ import { ListAccountingClientsDto } from './dto/list-accounting-clients.dto';
 import { CreateAccountingClientDto } from './dto/create-accounting-client.dto';
 import { UpdateAccountingClientDto } from './dto/update-accounting-client.dto';
 import { UpdateAccountingClientStatusDto } from './dto/update-accounting-client-status.dto';
-import { previousMonthKey, STAGE_WHERE } from './accounting-client-stage';
+import {
+  AccountingClientStage,
+  previousMonthKey,
+  stageWhere,
+} from './accounting-client-stage';
 
 const DEFAULT_PAGE_SIZE = 10;
 const AUDIT_ENTITY = 'AccountingClient';
@@ -61,6 +65,8 @@ export class AccountingClientsService {
               id: true,
               value: true,
               source: true,
+              status: true,
+              reviewReason: true,
               cycleMonth: true,
               createdAt: true,
             },
@@ -76,8 +82,11 @@ export class AccountingClientsService {
         counterReadings: counterReadings.filter(
           (r) => r.cycleMonth === monthKey,
         ),
+        // Del mes anterior solo cuentan los confirmados
         previousCounterReadings: counterReadings.filter(
-          (r) => r.cycleMonth === previousMonth,
+          (r) =>
+            r.cycleMonth === previousMonth &&
+            r.status === AccountingCounterStatus.CONFIRMED,
         ),
       })),
       total,
@@ -89,9 +98,10 @@ export class AccountingClientsService {
   /** Totales del mes para los filtros rápidos del listado (respetan la búsqueda). */
   async summary(tenantId: string, search?: string) {
     const base = this.buildWhere(tenantId, { search });
-    const countStage = (stage: keyof typeof STAGE_WHERE) =>
+    const monthKey = readArgentinaClock(new Date()).monthKey;
+    const countStage = (stage: AccountingClientStage) =>
       this.prisma.accountingClient.count({
-        where: { AND: [base, STAGE_WHERE[stage]] },
+        where: { AND: [base, stageWhere(stage, monthKey)] },
       });
     const [missing, media, noData, done] = await this.prisma.$transaction([
       countStage('missing'),
@@ -246,7 +256,9 @@ export class AccountingClientsService {
       // AND: el estado y la etapa filtran campos en común (isActive, optedOutAt) y deben sumarse
       AND: [
         query.status ? STATUS_WHERE[query.status] : {},
-        query.stage ? STAGE_WHERE[query.stage] : {},
+        query.stage
+          ? stageWhere(query.stage, readArgentinaClock(new Date()).monthKey)
+          : {},
       ],
       ...(search
         ? {

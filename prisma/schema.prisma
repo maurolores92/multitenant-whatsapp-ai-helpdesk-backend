@@ -696,7 +696,9 @@ model AccountingCounterReading {
   cycleMonth      String // Mes del ciclo (aaaa-mm, hora argentina)
   value           Int
   source          AccountingCounterSource
-  createdByUserId String? // Operador que lo cargó (null: llegó por WhatsApp)
+  createdByUserId String? // Operador que lo cargó o confirmó (null: llegó por WhatsApp)
+  status          AccountingCounterStatus @default(CONFIRMED)
+  reviewReason    String? // Por qué quedó para revisar (ej. menor que el mes anterior, leído de una foto)
   createdAt       DateTime                @default(now())
 
   @@index([tenantId, clientId, cycleMonth])
@@ -707,6 +709,13 @@ model AccountingCounterReading {
 enum AccountingCounterSource {
   WHATSAPP // El cliente lo escribió por WhatsApp
   OPERATOR // Lo cargó un operador (ej. el cliente mandó una foto)
+  AI_PHOTO // Lo leyó la IA de una foto: queda por revisar hasta que un operador lo confirme
+}
+
+/// Si el contador ya cuenta para el mes o espera que un operador lo revise
+enum AccountingCounterStatus {
+  CONFIRMED // Cuenta para el mes: con el primero no se le escribe más al cliente
+  PENDING_REVIEW // Dudoso o leído por IA: no cuenta hasta que un operador lo confirme
 }
 
 /// Cómo se registró la baja de un Cliente Contador

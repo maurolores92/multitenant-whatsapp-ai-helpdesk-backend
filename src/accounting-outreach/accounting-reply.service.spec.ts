@@ -3,6 +3,7 @@ import { MetaCloudApiService } from '../whatsapp/providers/meta-cloud-api.servic
 import { AccountingClientOptOutService } from '../accounting-clients/services/accounting-client-opt-out.service';
 import { AccountingCounterService } from '../accounting-clients/services/accounting-counter.service';
 import { AccountingReplyService } from './accounting-reply.service';
+import { CounterPhotoReader } from './counter-photo.reader';
 import { OPT_IN_CONFIRMATION, OPT_OUT_CONFIRMATION } from './opt-out-keyword';
 
 jest.mock('../whatsapp/providers/meta-cloud-api.service', () => ({
@@ -15,6 +16,7 @@ jest.mock(
 jest.mock('../accounting-clients/services/accounting-counter.service', () => ({
   AccountingCounterService: class {},
 }));
+jest.mock('./counter-photo.reader', () => ({ CounterPhotoReader: class {} }));
 jest.mock('./outreach-conversation.recorder', () => ({
   recordOutreachMessage: jest.fn(),
   renderOutreachBody: (body: string, name: string) =>
@@ -41,14 +43,23 @@ describe('AccountingReplyService', () => {
         .mockResolvedValue({ whatsappMessageId: 'wamid-1' }),
     };
     const optOut = { setOptOut: jest.fn() };
-    const counters = { addCounters: jest.fn() };
+    const counters = {
+      addCounters: jest.fn(),
+      findPreviousCounters: jest
+        .fn<Promise<{ values: number[]; monthsAgo: number } | null>, []>()
+        .mockResolvedValue(null),
+    };
+    const photoReader = {
+      read: jest.fn<Promise<number[]>, [unknown]>().mockResolvedValue([]),
+    };
     const service = new AccountingReplyService(
       prisma as unknown as PrismaService,
       meta as unknown as MetaCloudApiService,
       optOut as unknown as AccountingClientOptOutService,
       counters as unknown as AccountingCounterService,
+      photoReader as unknown as CounterPhotoReader,
     );
-    return { prisma, meta, optOut, counters, service };
+    return { prisma, meta, optOut, counters, photoReader, service };
   };
   const params = {
     tenantId: 'tenant-1',
@@ -143,6 +154,72 @@ describe('AccountingReplyService', () => {
     expect(updateArgs.data.pendingMediaAt).toBeInstanceOf(Date);
     expect(counters.addCounters).not.toHaveBeenCalled();
     expect(meta.sendTextMessage).not.toHaveBeenCalled();
+  });
+
+  it('debe dejar por revisar un contador menor que el anterior, sin confirmarlo', async () => {
+    const { meta, counters, service } = build({
+      id: 'c-1',
+      name: 'Faberi',
+      hasReplied: false,
+      cycleMonth: '2026-12',
+    });
+    counters.findPreviousCounters.mockResolvedValue({
+      values: [45320],
+      monthsAgo: 1,
+    });
+
+    await service.handleReply({ ...params, text: 'El contador es 4532' });
+
+    const [[args]] = counters.addCounters.mock.calls as [
+      [{ values: number[]; reviewReason?: string }],
+    ];
+    expect(args.values).toEqual([4532]);
+    expect(args.reviewReason).toBe('Es menor que el contador anterior');
+    expect(meta.sendTextMessage).not.toHaveBeenCalled();
+  });
+
+  it('debe dejar como sugerencia por revisar el contador que la IA lee de la foto', async () => {
+    const { meta, counters, photoReader, service } = build({
+      id: 'c-1',
+      name: 'Faberi',
+      hasReplied: false,
+      cycleMonth: '2026-12',
+    });
+    photoReader.read.mockResolvedValue([45320]);
+
+    await service.handleReply({
+      ...params,
+      text: '[Imagen enviada por el cliente]',
+      mediaType: 'image/jpeg',
+      mediaUrl: 'data:image/jpeg;base64,AAAA',
+    });
+
+    const [[args]] = counters.addCounters.mock.calls as [
+      [{ values: number[]; source: string; reviewReason?: string }],
+    ];
+    expect(args.values).toEqual([45320]);
+    expect(args.source).toBe('AI_PHOTO');
+    expect(args.reviewReason).toContain('Leído de la foto por la IA');
+    expect(meta.sendTextMessage).not.toHaveBeenCalled();
+  });
+
+  it('no debe llamar a la IA con documentos', async () => {
+    const { photoReader, counters, service } = build({
+      id: 'c-1',
+      name: 'Faberi',
+      hasReplied: false,
+      cycleMonth: '2026-12',
+    });
+
+    await service.handleReply({
+      ...params,
+      text: '[Documento: contadores.pdf]',
+      mediaType: 'application/pdf',
+      mediaUrl: 'data:application/pdf;base64,AAAA',
+    });
+
+    expect(photoReader.read).not.toHaveBeenCalled();
+    expect(counters.addCounters).not.toHaveBeenCalled();
   });
 
   it('debe guardar en qué nivel de la campaña respondió el cliente', async () => {

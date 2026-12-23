@@ -1,5 +1,8 @@
 import { Injectable } from '@nestjs/common';
-import { AccountingCounterSource } from '@prisma/client';
+import {
+  AccountingCounterSource,
+  AccountingCounterStatus,
+} from '@prisma/client';
 import { Workbook } from 'exceljs';
 import { PrismaService } from '../../prisma/prisma.service';
 import { readArgentinaClock } from '../../accounting-outreach/argentina-clock';
@@ -7,6 +10,7 @@ import { readArgentinaClock } from '../../accounting-outreach/argentina-clock';
 const SOURCE_LABEL: Record<AccountingCounterSource, string> = {
   WHATSAPP: 'WhatsApp',
   OPERATOR: 'Cargado a mano',
+  AI_PHOTO: 'Leído de foto (IA)',
 };
 
 /** Fecha y hora argentinas: 23/12/2026 10:42 */
@@ -22,7 +26,8 @@ const formatArgentinaDate = (date: Date) =>
 
 /**
  * Exporta a Excel los contadores de un mes: una fila por contador (un cliente puede tener varios)
- * y una fila "Sin contador" por cada cliente activo al que todavía le falta.
+ * y una fila "Sin contador" por cada cliente activo al que todavía le falta. Solo van los confirmados:
+ * los que esperan revisión no se facturan.
  */
 @Injectable()
 export class AccountingCountersExportService {
@@ -30,12 +35,13 @@ export class AccountingCountersExportService {
 
   async exportMonth(tenantId: string, month?: string) {
     const monthKey = month ?? readArgentinaClock(new Date()).monthKey;
+    const confirmed = { status: AccountingCounterStatus.CONFIRMED };
     const clients = await this.prisma.accountingClient.findMany({
       where: {
         tenantId,
         OR: [
           { isActive: true, optedOutAt: null },
-          { counterReadings: { some: { cycleMonth: monthKey } } },
+          { counterReadings: { some: { cycleMonth: monthKey, ...confirmed } } },
         ],
       },
       orderBy: { name: 'asc' },
@@ -43,7 +49,7 @@ export class AccountingCountersExportService {
         name: true,
         phone: true,
         counterReadings: {
-          where: { cycleMonth: monthKey },
+          where: { cycleMonth: monthKey, ...confirmed },
           orderBy: { createdAt: 'asc' },
           select: { value: true, source: true, createdAt: true },
         },

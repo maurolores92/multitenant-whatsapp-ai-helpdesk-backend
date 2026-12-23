@@ -80,8 +80,18 @@ describe('AccountingClientsService', () => {
         {
           id: 'c-1',
           counterReadings: [
-            { id: 'r-1', value: 100, cycleMonth: '2026-11' },
-            { id: 'r-2', value: 150, cycleMonth: '2026-12' },
+            {
+              id: 'r-1',
+              value: 100,
+              cycleMonth: '2026-11',
+              status: 'CONFIRMED',
+            },
+            {
+              id: 'r-2',
+              value: 150,
+              cycleMonth: '2026-12',
+              status: 'CONFIRMED',
+            },
           ],
         },
       ]);
@@ -90,10 +100,10 @@ describe('AccountingClientsService', () => {
       jest.useRealTimers();
 
       expect(result.items[0].counterReadings).toEqual([
-        { id: 'r-2', value: 150, cycleMonth: '2026-12' },
+        { id: 'r-2', value: 150, cycleMonth: '2026-12', status: 'CONFIRMED' },
       ]);
       expect(result.items[0].previousCounterReadings).toEqual([
-        { id: 'r-1', value: 100, cycleMonth: '2026-11' },
+        { id: 'r-1', value: 100, cycleMonth: '2026-11', status: 'CONFIRMED' },
       ]);
     });
   });

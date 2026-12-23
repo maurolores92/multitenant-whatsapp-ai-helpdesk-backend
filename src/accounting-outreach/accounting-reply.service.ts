@@ -12,6 +12,8 @@ import { AccountingClientOptOutService } from '../accounting-clients/services/ac
 import { AccountingCounterService } from '../accounting-clients/services/accounting-counter.service';
 import { formatCounterValues } from './counter-reading.parser';
 import { classifyAccountingReply } from './reply-kind.classifier';
+import { reviewCounterValues } from './counter-review.policy';
+import { CounterPhotoReader } from './counter-photo.reader';
 import { readArgentinaClock } from './argentina-clock';
 import { parseOutreachMessages } from './outreach-messages';
 import {
@@ -32,14 +34,22 @@ interface ReplyParams {
   text?: string;
   /** Tipo del adjunto (image/jpeg, application/pdf...): una foto o un archivo queda para revisar */
   mediaType?: string;
+  /** Adjunto descargado (data URL): de las fotos la IA intenta leer el contador */
+  mediaUrl?: string;
 }
+
+/** Motivo que ve el operador en los contadores que leyó la IA */
+const AI_PHOTO_REASON = 'Leído de la foto por la IA: confirmá que sea correcto';
 
 /**
  * Respuestas de clientes en la línea de Contadores. No hay conversación con IA:
  * - BAJA / ALTA (solo esa palabra) dan de baja o de alta al cliente y se le confirma.
  * - Si el mensaje trae el contador (números de 3 a 9 cifras, puede mandar varios: uno por máquina),
  *   se guarda, no se le escribe más en el mes y se le confirma el número (salvo que esté dado de baja).
- * - Si manda una foto o un archivo, queda "Foto por revisar" hasta que un operador cargue el contador.
+ *   Si el número es dudoso (menor que el anterior, un salto enorme o parece un pago) queda "por revisar":
+ *   no se le confirma ni se cortan los envíos hasta que un operador lo apruebe.
+ * - Si manda una foto o un archivo, queda "Foto por revisar". De las fotos, la IA intenta leer el contador
+ *   y lo deja como sugerencia por revisar.
  * - Si responde sin el contador (o con foto), se marca "Respondió" y no se le contesta: ese día no
  *   recibe más mensajes programados y al día siguiente se le vuelve a escribir.
  */
@@ -52,6 +62,7 @@ export class AccountingReplyService {
     private readonly metaCloudApi: MetaCloudApiService,
     private readonly optOutService: AccountingClientOptOutService,
     private readonly counterService: AccountingCounterService,
+    private readonly photoReader: CounterPhotoReader,
   ) {}
 
   async handleReply(params: ReplyParams) {
@@ -90,19 +101,29 @@ export class AccountingReplyService {
       },
     });
 
+    if (reply.kind === 'MEDIA') return this.readPhoto(params, client);
     if (reply.kind !== 'COUNTER') return;
     const { counters } = reply;
 
+    const review = reviewCounterValues({
+      values: counters,
+      text: params.text,
+      previous: await this.counterService.findPreviousCounters(
+        tenantId,
+        client.id,
+      ),
+    });
     await this.counterService.addCounters({
       tenantId,
       clientId: client.id,
       values: counters,
       source: AccountingCounterSource.WHATSAPP,
+      reviewReason: review.reason,
     });
     this.logger.log(
-      `[Contadores] ${client.name} mandó el contador: ${counters.join(', ')}`,
+      `[Contadores] ${client.name} mandó el contador: ${counters.join(', ')}${review.needsReview ? ` (por revisar: ${review.reason})` : ''}`,
     );
-    if (client.optedOutAt) return;
+    if (review.needsReview || client.optedOutAt) return;
 
     const config = await this.prisma.accountingOutreachConfig.findUnique({
       where: { agentId },
@@ -119,6 +140,37 @@ export class AccountingReplyService {
         /\{\{contador\}\}/g,
         formatCounterValues(counters),
       ),
+    );
+  }
+
+  /** La IA lee el contador de la foto y lo deja por revisar; si no lo lee, la foto queda para el operador. */
+  private async readPhoto(params: ReplyParams, client: AccountingClient) {
+    if (!params.mediaUrl || !params.mediaType?.startsWith('image/')) return;
+    const counters = await this.photoReader.read({
+      tenantId: params.tenantId,
+      agentId: params.agentId,
+      dataUrl: params.mediaUrl,
+    });
+    if (counters.length === 0) return;
+
+    const review = reviewCounterValues({
+      values: counters,
+      previous: await this.counterService.findPreviousCounters(
+        params.tenantId,
+        client.id,
+      ),
+    });
+    await this.counterService.addCounters({
+      tenantId: params.tenantId,
+      clientId: client.id,
+      values: counters,
+      source: AccountingCounterSource.AI_PHOTO,
+      reviewReason: review.reason
+        ? `${AI_PHOTO_REASON}. ${review.reason}`
+        : AI_PHOTO_REASON,
+    });
+    this.logger.log(
+      `[Contadores] La IA leyó en la foto de ${client.name}: ${counters.join(', ')}`,
     );
   }
 

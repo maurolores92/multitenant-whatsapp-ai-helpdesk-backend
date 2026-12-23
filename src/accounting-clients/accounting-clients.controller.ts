@@ -162,7 +162,18 @@ export class AccountingClientsController {
     return this.counterService.listMedia(tenantId, id);
   }
 
-  /** Borra un contador mal cargado; si era el único del mes, el cliente vuelve a recibir mensajes. */
+  /** Confirma un contador por revisar (dudoso o leído de una foto por la IA). */
+  @Patch(':id/counters/:readingId/confirm')
+  confirmCounter(
+    @CurrentTenant() tenantId: string,
+    @CurrentUser('id') userId: string,
+    @Param('id') id: string,
+    @Param('readingId') readingId: string,
+  ) {
+    return this.counterService.confirmCounter(tenantId, id, readingId, userId);
+  }
+
+  /** Borra un contador mal cargado; si no queda ninguno confirmado en el mes, el cliente vuelve a recibir mensajes. */
   @Delete(':id/counters/:readingId')
   removeCounter(
     @CurrentTenant() tenantId: string,

@@ -1,4 +1,4 @@
-import { Prisma } from '@prisma/client';
+import { AccountingCounterStatus, Prisma } from '@prisma/client';
 
 /** Etapas del mes en el listado: a quién le falta el contador y qué hizo. */
 export const ACCOUNTING_CLIENT_STAGES = [
@@ -11,18 +11,43 @@ export type AccountingClientStage = (typeof ACCOUNTING_CLIENT_STAGES)[number];
 
 /**
  * - missing: activos (sin baja) que todavía no mandaron el contador del mes.
- * - media: mandaron foto o archivo y falta cargar el contador a mano.
- * - no_data: respondieron sin el contador (ni foto).
- * - done: ya tienen contador este mes.
+ * - media: hay algo por revisar: una foto o archivo sin contador cargado, o un contador
+ *   dudoso / leído por la IA que espera confirmación.
+ * - no_data: respondieron sin el contador (ni foto, ni nada por revisar).
+ * - done: ya tienen contador confirmado este mes.
  */
-export const STAGE_WHERE: Record<
-  AccountingClientStage,
-  Prisma.AccountingClientWhereInput
-> = {
-  missing: { isActive: true, optedOutAt: null, counterReceivedAt: null },
-  media: { counterReceivedAt: null, pendingMediaAt: { not: null } },
-  no_data: { counterReceivedAt: null, pendingMediaAt: null, hasReplied: true },
-  done: { counterReceivedAt: { not: null } },
+export const stageWhere = (
+  stage: AccountingClientStage,
+  monthKey: string,
+): Prisma.AccountingClientWhereInput => {
+  const pendingReview: Prisma.AccountingClientWhereInput = {
+    counterReadings: {
+      some: {
+        cycleMonth: monthKey,
+        status: AccountingCounterStatus.PENDING_REVIEW,
+      },
+    },
+  };
+  switch (stage) {
+    case 'missing':
+      return { isActive: true, optedOutAt: null, counterReceivedAt: null };
+    case 'media':
+      return {
+        OR: [
+          { counterReceivedAt: null, pendingMediaAt: { not: null } },
+          pendingReview,
+        ],
+      };
+    case 'no_data':
+      return {
+        counterReceivedAt: null,
+        pendingMediaAt: null,
+        hasReplied: true,
+        NOT: pendingReview,
+      };
+    case 'done':
+      return { counterReceivedAt: { not: null } };
+  }
 };
 
 /** "2026-01" -> "2025-12" */
