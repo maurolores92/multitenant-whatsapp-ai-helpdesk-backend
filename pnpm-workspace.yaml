@@ -14,3 +14,16 @@ overrides:
   # CLI de Prisma 7 (@prisma/config, @prisma/dev): parches dentro del mismo major
   effect: ^3.22.1
   cross-spawn: ^7.1.0
+  # socket.io 4.8.4 permite engine.io 6.6.x
+  engine.io: ^6.6.13
+  # exceljs > unzipper: escritura fuera de la carpeta al descomprimir
+  unzipper: ^0.12.5
+  # CLI de Prisma: solo se usa con PostgreSQL, pero instala mysql2
+  mysql2: ^3.25.0
+  # eslint: ReDoS; parche dentro de la v11
+  minimatch@11: ^11.0.10
+  minimatch@10: ^11.0.10
+  minimatch@9: ^11.0.10
+  # jest (solo pruebas)
+  glob@13: ^14.0.6
+  glob@10: ^14.0.6
