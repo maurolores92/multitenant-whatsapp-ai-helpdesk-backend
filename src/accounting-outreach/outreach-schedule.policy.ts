@@ -3,7 +3,6 @@ import {
   argentinaInstant,
   parseTimeOfDay,
 } from './argentina-clock';
-import { MAX_OUTREACH_MESSAGES } from './outreach-messages';
 
 export interface OutreachScheduleSettings {
   /** Día del mes en que empieza la campaña */
@@ -45,8 +44,8 @@ const latestReachedSlot = (
  * - Inactivos, dados de baja, quienes ya respondieron este mes o de otro ciclo: nada.
  * - La campaña dura `sendDays` días desde `firstSendDay` y se escribe en cada horario configurado
  *   (ej. 09:00, 13:00 y 17:00) mientras el cliente no responda.
- * - Cada horario manda el mensaje siguiente: 1.º inicial, 2.º insistencia nivel 1, 3.º insistencia nivel 2.
- *   Después del 3.º mensaje no se le escribe más en el ciclo.
+ * - Cada horario manda el mensaje siguiente: 1.º inicial, 2.º insistencia nivel 1, 3.º insistencia nivel 2, etc.
+ *   No hay tope de mensajes: el límite son los horarios configurados.
  * - Un envío por horario: si ya se le escribió en el horario actual, no se repite. Los horarios
  *   que pasaron sin envío (sistema apagado) no se recuperan; en el siguiente sale el mensaje pendiente.
  */
@@ -75,7 +74,6 @@ export const decideOutreach = (
     return null;
 
   const nextLevel = (client.lastOutreachLevel ?? -1) + 1;
-  if (nextLevel >= MAX_OUTREACH_MESSAGES) return null;
 
   return nextLevel === 0
     ? { kind: 'INITIAL' }

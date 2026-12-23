@@ -9,7 +9,7 @@ import { AuditService } from '../audit/audit.service';
 import { MetaCloudApiService } from '../whatsapp/providers/meta-cloud-api.service';
 import { toOutreachTemplateOptions } from './meta-template.mapper';
 import {
-  MAX_OUTREACH_MESSAGES,
+  MAX_TEMPLATE_MESSAGES,
   OutreachMessages,
   parseOutreachMessages,
 } from './outreach-messages';
@@ -39,9 +39,14 @@ const normalizeSchedule = (dto: UpdateOutreachConfigDto) => {
   return sendTimes;
 };
 
-/** Cuántos mensajes programados alcanza a recibir un cliente: uno por horario, hasta 3. */
-export const reachableMessages = (sendDays: number, sendTimesCount: number) =>
-  Math.min(MAX_OUTREACH_MESSAGES, sendDays * sendTimesCount);
+/**
+ * Cuántas plantillas hay que configurar: una por horario de la campaña, hasta 3 (la inicial y 2
+ * insistencias). Si hay más horarios, se repite la última insistencia.
+ */
+export const requiredTemplateMessages = (
+  sendDays: number,
+  sendTimesCount: number,
+) => Math.min(MAX_TEMPLATE_MESSAGES, sendDays * sendTimesCount);
 
 /** Para activar los envíos, cada mensaje que el sistema puede mandar tiene que estar completo. */
 const assertReadyToEnable = (
@@ -52,7 +57,7 @@ const assertReadyToEnable = (
   const problems: string[] = [];
   if (!messages.initial.templateName)
     problems.push('la plantilla de Meta del mensaje inicial');
-  const levels = reachableMessages(dto.sendDays, sendTimesCount) - 1;
+  const levels = requiredTemplateMessages(dto.sendDays, sendTimesCount) - 1;
   for (let level = 1; level <= levels; level += 1) {
     if (!messages.insistences[level - 1]?.templateName)
       problems.push(`la plantilla de Meta de la insistencia nivel ${level}`);
@@ -68,7 +73,7 @@ const assertReadyToEnable = (
 };
 
 /**
- * Configuración de los envíos programados de un módulo de Contadores (días, horas, hasta 3 mensajes y
+ * Configuración de los envíos programados de un módulo de Contadores (días, horas, hasta 3 plantillas y
  * la respuesta automática).
  */
 @Injectable()
@@ -114,7 +119,7 @@ export class AccountingOutreachConfigService {
     const sendTimes = normalizeSchedule(dto);
     const insistences = messages.insistences.slice(
       0,
-      reachableMessages(dto.sendDays, sendTimes.length) - 1,
+      requiredTemplateMessages(dto.sendDays, sendTimes.length) - 1,
     );
     if (dto.isEnabled) assertReadyToEnable(dto, messages, sendTimes.length);
 

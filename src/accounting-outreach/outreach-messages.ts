@@ -18,9 +18,12 @@ export interface OutreachMessages {
   final: { body: string };
 }
 
-/** Mensajes programados por ciclo: el inicial y hasta 2 insistencias, uno por horario de envío. */
-export const MAX_OUTREACH_MESSAGES = 3;
-export const MAX_INSISTENCES = MAX_OUTREACH_MESSAGES - 1;
+/**
+ * Plantillas que se configuran: la inicial y hasta 2 insistencias. Los envíos no tienen tope: sale un
+ * mensaje por cada horario de la campaña y, desde el 4.º, se repite la última insistencia.
+ */
+export const MAX_TEMPLATE_MESSAGES = 3;
+export const MAX_INSISTENCES = MAX_TEMPLATE_MESSAGES - 1;
 /** Texto sugerido de la respuesta automática cuando todavía no se configuró. */
 export const DEFAULT_AUTO_REPLY = 'Muchas gracias por responder.';
 
@@ -56,7 +59,8 @@ export const parseOutreachMessages = (value: unknown): OutreachMessages => {
       ? raw.insistences.slice(0, MAX_INSISTENCES).map(toTemplate)
       : [],
     final: {
-      body: typeof finalRaw.body === 'string' ? finalRaw.body : DEFAULT_AUTO_REPLY,
+      body:
+        typeof finalRaw.body === 'string' ? finalRaw.body : DEFAULT_AUTO_REPLY,
     },
   };
 };

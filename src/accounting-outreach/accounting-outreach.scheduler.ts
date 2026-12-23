@@ -18,7 +18,7 @@ export const MAX_SENDS_PER_RUN = 40;
  * Envíos programados de Contadores. Cada minuto (hora argentina), así se respetan horarios cercanos entre sí:
  * 1. Al cambiar de mes reinicia "Respondió" y "Sin respuesta" de todos los clientes (sin historial).
  * 2. Para cada módulo con envíos activos (cada uno aislado: si uno falla, siguen los demás), en cada horario de los días de campaña manda a quien no
- *    respondió su mensaje siguiente: inicial, insistencia nivel 1 e insistencia nivel 2 (máximo 3).
+ *    respondió su mensaje siguiente: inicial y después insistencias (sin tope: uno por horario).
  */
 @Injectable()
 export class AccountingOutreachScheduler {

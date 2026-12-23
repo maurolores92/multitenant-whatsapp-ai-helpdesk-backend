@@ -18,7 +18,8 @@ import { MAX_INSISTENCES } from '../outreach-messages';
 
 const TIME_OF_DAY = /^([01]\d|2[0-3]):[0-5]\d$/;
 export const MAX_SEND_DAYS = 10;
-export const MAX_SEND_TIMES = 4;
+/** Hasta un horario por hora del día */
+export const MAX_SEND_TIMES = 24;
 
 export class OutreachMessagesDto {
   @ValidateNested()

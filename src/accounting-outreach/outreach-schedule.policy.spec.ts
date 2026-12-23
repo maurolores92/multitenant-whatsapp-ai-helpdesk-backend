@@ -76,7 +76,7 @@ describe('decideOutreach', () => {
     expect(nextMorning).toEqual({ kind: 'INSISTENCE', insistenceNumber: 2 });
   });
 
-  it('no debe enviar más de 3 mensajes por ciclo', () => {
+  it('debe seguir enviando después del 3.er mensaje: el límite son los horarios, no la cantidad', () => {
     const afterThird = {
       ...CLIENT,
       lastAiMessageAt: ar(2, 9),
@@ -85,7 +85,7 @@ describe('decideOutreach', () => {
 
     const result = decideAt(afterThird, ar(2, 17));
 
-    expect(result).toBeNull();
+    expect(result).toEqual({ kind: 'INSISTENCE', insistenceNumber: 3 });
   });
 
   it('no debe escribir antes ni después de los días de campaña', () => {
