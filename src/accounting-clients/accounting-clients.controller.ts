@@ -156,10 +156,10 @@ export class AccountingClientsController {
     });
   }
 
-  /** Fotos y archivos que mandó el cliente este mes, para leer el contador. */
-  @Get(':id/media')
-  listMedia(@CurrentTenant() tenantId: string, @Param('id') id: string) {
-    return this.counterService.listMedia(tenantId, id);
+  /** Últimos mensajes del cliente (texto, fotos y archivos), para tomar el contador. */
+  @Get(':id/messages')
+  listMessages(@CurrentTenant() tenantId: string, @Param('id') id: string) {
+    return this.counterService.listMessages(tenantId, id);
   }
 
   /** Confirma un contador por revisar (dudoso o leído de una foto por la IA). */

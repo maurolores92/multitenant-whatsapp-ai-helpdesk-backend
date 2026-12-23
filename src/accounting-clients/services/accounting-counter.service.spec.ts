@@ -23,6 +23,7 @@ const buildService = (
       delete: jest.fn(),
       update: jest.fn(),
     },
+    message: { findMany: jest.fn().mockResolvedValue([]) },
   };
   const audit = { log: jest.fn() };
   const service = new AccountingCounterService(
@@ -178,6 +179,33 @@ describe('AccountingCounterService', () => {
     jest.useRealTimers();
 
     expect(previous).toEqual({ values: [1000, 98000], monthsAgo: 2 });
+  });
+
+  it('lista los últimos mensajes del cliente en la línea de Contadores de su compañía', async () => {
+    const { prisma, service } = buildService({ phone: '+5492266539219' });
+
+    await service.listMessages('tenant-1', 'c-1');
+
+    const [[args]] = prisma.message.findMany.mock.calls as [
+      [
+        {
+          where: {
+            tenantId: string;
+            senderType: string;
+            conversation: object;
+          };
+          take: number;
+        },
+      ],
+    ];
+    expect(args.where.tenantId).toBe('tenant-1');
+    expect(args.where.senderType).toBe('CUSTOMER');
+    expect(args.where.conversation).toEqual({
+      tenantId: 'tenant-1',
+      customer: { phone: '+5492266539219' },
+      agent: { area: 'ACCOUNTING' },
+    });
+    expect(args.take).toBe(20);
   });
 
   it('no debe tocar clientes de otra compañía', async () => {

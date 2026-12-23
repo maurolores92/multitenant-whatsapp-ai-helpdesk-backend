@@ -7,13 +7,10 @@ import {
 } from '@prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
 import { AuditService } from '../../audit/audit.service';
-import {
-  argentinaInstant,
-  readArgentinaClock,
-} from '../../accounting-outreach/argentina-clock';
+import { readArgentinaClock } from '../../accounting-outreach/argentina-clock';
 
-/** Fotos o archivos del mes que se muestran en el panel de contadores */
-const MAX_MEDIA_ITEMS = 12;
+/** Mensajes del cliente que se muestran en el panel de contadores */
+const MAX_CLIENT_MESSAGES = 20;
 
 export interface AddCountersParams {
   tenantId: string;
@@ -198,29 +195,20 @@ export class AccountingCounterService {
   }
 
   /**
-   * Fotos, documentos y videos que mandó el cliente este mes por la línea de Contadores,
-   * para leer el contador y cargarlo a mano (los más recientes primero).
+   * Últimos mensajes que mandó el cliente por la línea de Contadores (texto, fotos y archivos),
+   * para tomar el contador y cargarlo a mano. Los más recientes primero.
    */
-  async listMedia(tenantId: string, clientId: string) {
+  async listMessages(tenantId: string, clientId: string) {
     const client = await this.prisma.accountingClient.findFirst({
       where: { id: clientId, tenantId },
       select: { phone: true },
     });
     if (!client) throw new NotFoundException('Cliente no encontrado');
 
-    const monthKey = readArgentinaClock(new Date()).monthKey;
     return this.prisma.message.findMany({
       where: {
         tenantId,
         senderType: SenderType.CUSTOMER,
-        createdAt: { gte: argentinaInstant(monthKey, 1, 0) },
-        mediaUrl: { not: null },
-        OR: [
-          { mediaType: { startsWith: 'image/' } },
-          { mediaType: { startsWith: 'video/' } },
-          { mediaType: { startsWith: 'application/' } },
-        ],
-        NOT: { mediaType: 'image/webp' },
         conversation: {
           tenantId,
           customer: { phone: client.phone },
@@ -228,7 +216,7 @@ export class AccountingCounterService {
         },
       },
       orderBy: { createdAt: 'desc' },
-      take: MAX_MEDIA_ITEMS,
+      take: MAX_CLIENT_MESSAGES,
       select: {
         id: true,
         content: true,
