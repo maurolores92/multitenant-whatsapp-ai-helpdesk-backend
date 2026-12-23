@@ -6,6 +6,7 @@ import { AccountingOutreachConfigService } from './accounting-outreach-config.se
 import { AccountingOutreachSenderService } from './accounting-outreach-sender.service';
 import { AccountingOutreachScheduler } from './accounting-outreach.scheduler';
 import { AccountingReplyService } from './accounting-reply.service';
+import { OutreachDeliveryFailureService } from './outreach-delivery-failure.service';
 
 @Module({
   imports: [forwardRef(() => WhatsAppModule), AccountingClientsModule],
@@ -15,7 +16,8 @@ import { AccountingReplyService } from './accounting-reply.service';
     AccountingOutreachSenderService,
     AccountingOutreachScheduler,
     AccountingReplyService,
+    OutreachDeliveryFailureService,
   ],
-  exports: [AccountingReplyService],
+  exports: [AccountingReplyService, OutreachDeliveryFailureService],
 })
 export class AccountingOutreachModule {}

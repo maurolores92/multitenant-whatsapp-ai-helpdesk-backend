@@ -1,5 +1,7 @@
-import { Injectable, Logger } from '@nestjs/common';
+import { Inject, Injectable, Logger, forwardRef } from '@nestjs/common';
+import { MessageDeliveryStatus } from '@prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
+import { OutreachDeliveryFailureService } from '../../accounting-outreach/outreach-delivery-failure.service';
 import { ConversationEventsPublisher } from '../../notifications/conversation-events.publisher';
 import {
   StatusUpdate,
@@ -17,6 +19,8 @@ export class MessageDeliveryStatusService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly conversationEvents: ConversationEventsPublisher,
+    @Inject(forwardRef(() => OutreachDeliveryFailureService))
+    private readonly outreachFailures: OutreachDeliveryFailureService,
   ) {}
 
   async apply(tenantId: string, update: StatusUpdate): Promise<boolean> {
@@ -26,6 +30,17 @@ export class MessageDeliveryStatusService {
     });
     if (!message) return false;
     if (!shouldApplyStatus(message.deliveryStatus, update.status)) return false;
+
+    // Mensaje de Contadores que Meta no entregó: el motivo queda en "Última ejecución" de Envíos programados
+    if (update.status === MessageDeliveryStatus.FAILED) {
+      await this.outreachFailures
+        .reportFailedDelivery(tenantId, update.whatsappMessageId, update.error)
+        .catch((err: Error) =>
+          this.logger.error(
+            `No se pudo registrar la falla de entrega ${update.whatsappMessageId} en Contadores: ${err.message}`,
+          ),
+        );
+    }
 
     await this.prisma.message.update({
       where: { id: message.id },

@@ -12,12 +12,16 @@ const buildService = (storedMessage: unknown) => {
     },
   };
   const conversationEvents = { emit: jest.fn().mockResolvedValue(undefined) };
+  const outreachFailures = {
+    reportFailedDelivery: jest.fn().mockResolvedValue(false),
+  };
   const service = new MessageDeliveryStatusService(
     prisma as any,
     conversationEvents as any,
+    outreachFailures as any,
   );
 
-  return { service, prisma, conversationEvents };
+  return { service, prisma, conversationEvents, outreachFailures };
 };
 
 describe('MessageDeliveryStatusService', () => {
@@ -81,5 +85,41 @@ describe('MessageDeliveryStatusService', () => {
 
     expect(applied).toBe(false);
     expect(prisma.message.update).not.toHaveBeenCalled();
+  });
+
+  it('debe avisar a Contadores cuando Meta informa que un mensaje no se entregó', async () => {
+    const { service, outreachFailures } = buildService({
+      id: 'msg-1',
+      conversationId: 'conv-1',
+      deliveryStatus: 'SENT',
+    });
+
+    await service.apply('tenant-1', {
+      whatsappMessageId: 'wamid.1',
+      status: 'FAILED',
+      error: 'payment method',
+    });
+
+    expect(outreachFailures.reportFailedDelivery).toHaveBeenCalledWith(
+      'tenant-1',
+      'wamid.1',
+      'payment method',
+    );
+  });
+
+  it('no debe avisar a Contadores por un estado que no es fallido', async () => {
+    const { service, outreachFailures } = buildService({
+      id: 'msg-1',
+      conversationId: 'conv-1',
+      deliveryStatus: 'SENT',
+    });
+
+    await service.apply('tenant-1', {
+      whatsappMessageId: 'wamid.1',
+      status: 'DELIVERED',
+      error: null,
+    });
+
+    expect(outreachFailures.reportFailedDelivery).not.toHaveBeenCalled();
   });
 });
