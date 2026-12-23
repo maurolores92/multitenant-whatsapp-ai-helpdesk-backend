@@ -63,7 +63,7 @@ const assertReadyToEnable = (
       problems.push(`la plantilla de Meta de la insistencia nivel ${level}`);
   }
   if (!messages.final.body.trim())
-    problems.push('el texto de la respuesta automática');
+    problems.push('el texto de confirmación del contador');
 
   if (problems.length > 0) {
     throw new BadRequestException(
@@ -74,7 +74,7 @@ const assertReadyToEnable = (
 
 /**
  * Configuración de los envíos programados de un módulo de Contadores (días, horas, hasta 3 plantillas y
- * la respuesta automática).
+ * la confirmación del contador).
  */
 @Injectable()
 export class AccountingOutreachConfigService {

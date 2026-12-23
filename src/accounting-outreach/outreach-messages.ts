@@ -12,8 +12,8 @@ export interface OutreachMessages {
   initial: OutreachTemplateMessage;
   insistences: OutreachTemplateMessage[];
   /**
-   * Respuesta automática: texto libre que se envía cuando el cliente responde a cualquiera de los
-   * mensajes programados (ventana de 24 h abierta). Se guarda como `final` por compatibilidad.
+   * Confirmación del contador: texto libre que se envía cuando el cliente manda el contador
+   * (ventana de 24 h abierta). {{contador}} = número recibido. Se guarda como `final` por compatibilidad.
    */
   final: { body: string };
 }
@@ -24,8 +24,9 @@ export interface OutreachMessages {
  */
 export const MAX_TEMPLATE_MESSAGES = 3;
 export const MAX_INSISTENCES = MAX_TEMPLATE_MESSAGES - 1;
-/** Texto sugerido de la respuesta automática cuando todavía no se configuró. */
-export const DEFAULT_AUTO_REPLY = 'Muchas gracias por responder.';
+/** Texto sugerido de la confirmación del contador cuando todavía no se configuró. */
+export const DEFAULT_AUTO_REPLY =
+  '¡Gracias! Registramos el contador {{contador}}.';
 
 const DEFAULT_LANGUAGE = 'es_AR';
 

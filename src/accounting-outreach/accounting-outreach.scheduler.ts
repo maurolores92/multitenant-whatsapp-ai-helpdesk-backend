@@ -16,9 +16,11 @@ export const MAX_SENDS_PER_RUN = 40;
 
 /**
  * Envíos programados de Contadores. Cada minuto (hora argentina), así se respetan horarios cercanos entre sí:
- * 1. Al cambiar de mes reinicia "Respondió" y "Sin respuesta" de todos los clientes (sin historial).
- * 2. Para cada módulo con envíos activos (cada uno aislado: si uno falla, siguen los demás), en cada horario de los días de campaña manda a quien no
- *    respondió su mensaje siguiente: inicial y después insistencias (sin tope: uno por horario).
+ * 1. Al cambiar de mes reinicia "Respondió", "Sin respuesta" y el contador recibido de todos los clientes
+ *    (los contadores de meses anteriores quedan en su historial).
+ * 2. Para cada módulo con envíos activos (cada uno aislado: si uno falla, siguen los demás), en cada horario de
+ *    los días de campaña manda a quien todavía no mandó el contador su mensaje siguiente: inicial y después
+ *    insistencias (sin tope: uno por horario). Si respondió hoy sin el contador, se retoma al día siguiente.
  */
 @Injectable()
 export class AccountingOutreachScheduler {
@@ -88,6 +90,8 @@ export class AccountingOutreachScheduler {
       where: { OR: [{ cycleMonth: null }, { cycleMonth: { not: monthKey } }] },
       data: {
         hasReplied: false,
+        counterReceivedAt: null,
+        pendingMediaAt: null,
         unansweredCount: 0,
         lastOutreachLevel: null,
         repliedAtLevel: null,
@@ -111,7 +115,7 @@ export class AccountingOutreachScheduler {
         tenantId: config.tenantId,
         isActive: true,
         optedOutAt: null,
-        hasReplied: false,
+        counterReceivedAt: null,
         cycleMonth: clock.monthKey,
       },
       orderBy: { lastAiMessageAt: { sort: 'asc', nulls: 'first' } },

@@ -2,6 +2,7 @@ import {
   ArgentinaClock,
   argentinaInstant,
   parseTimeOfDay,
+  readArgentinaClock,
 } from './argentina-clock';
 
 export interface OutreachScheduleSettings {
@@ -15,7 +16,10 @@ export interface OutreachScheduleSettings {
 
 export interface OutreachClientState {
   isActive: boolean;
-  hasReplied: boolean;
+  /** Ya mandó el contador este mes: no se le escribe más en el ciclo */
+  counterReceivedAt?: Date | null;
+  /** Última respuesta: si respondió hoy sin el contador, se le vuelve a escribir recién mañana */
+  lastReplyAt?: Date | null;
   lastAiMessageAt: Date | null;
   cycleMonth: string | null;
   /** Nivel del último mensaje programado del ciclo (0 = inicial, N = insistencia N); null: todavía ninguno */
@@ -41,7 +45,8 @@ const latestReachedSlot = (
 
 /**
  * Decide qué mensaje le corresponde a un cliente en este momento (hora argentina). Solo reglas:
- * - Inactivos, dados de baja, quienes ya respondieron este mes o de otro ciclo: nada.
+ * - Inactivos, dados de baja, quienes ya mandaron el contador este mes o de otro ciclo: nada.
+ * - Si respondió hoy sin mandar el contador: nada por hoy; al día siguiente se le vuelve a escribir.
  * - La campaña dura `sendDays` días desde `firstSendDay` y se escribe en cada horario configurado
  *   (ej. 09:00, 13:00 y 17:00) mientras el cliente no responda.
  * - Cada horario manda el mensaje siguiente: 1.º inicial, 2.º insistencia nivel 1, 3.º insistencia nivel 2, etc.
@@ -57,8 +62,13 @@ export const decideOutreach = (
   if (
     !client.isActive ||
     client.optedOutAt ||
-    client.hasReplied ||
+    client.counterReceivedAt ||
     client.cycleMonth !== clock.monthKey
+  )
+    return null;
+  if (
+    client.lastReplyAt &&
+    readArgentinaClock(client.lastReplyAt).dayNumber === clock.dayNumber
   )
     return null;
 

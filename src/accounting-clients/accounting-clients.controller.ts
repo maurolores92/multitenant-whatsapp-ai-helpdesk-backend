@@ -8,12 +8,17 @@ import {
   Patch,
   Post,
   Query,
+  StreamableFile,
   UploadedFile,
   UseGuards,
   UseInterceptors,
 } from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
-import { AccountingOptOutOrigin, AgentArea } from '@prisma/client';
+import {
+  AccountingCounterSource,
+  AccountingOptOutOrigin,
+  AgentArea,
+} from '@prisma/client';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { PermissionsGuard } from '../auth/guards/permissions.guard';
 import { AreaGuard } from '../auth/guards/area.guard';
@@ -30,6 +35,14 @@ import { UpdateAccountingClientStatusDto } from './dto/update-accounting-client-
 import { AccountingClientsImportService } from './services/accounting-clients-import.service';
 import { AccountingClientOptOutService } from './services/accounting-client-opt-out.service';
 import { UpdateAccountingClientOptOutDto } from './dto/update-accounting-client-opt-out.dto';
+import { AccountingCounterService } from './services/accounting-counter.service';
+import { AddAccountingCounterDto } from './dto/add-accounting-counter.dto';
+import { AccountingCountersExportService } from './services/accounting-counters-export.service';
+import { ExportAccountingCountersDto } from './dto/export-accounting-counters.dto';
+import { AccountingClientsSummaryDto } from './dto/accounting-clients-summary.dto';
+
+const XLSX_MIME =
+  'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
 
 const MAX_IMPORT_FILE_BYTES = 5 * 1024 * 1024;
 
@@ -52,6 +65,8 @@ export class AccountingClientsController {
     private readonly accountingClientsService: AccountingClientsService,
     private readonly importService: AccountingClientsImportService,
     private readonly optOutService: AccountingClientOptOutService,
+    private readonly counterService: AccountingCounterService,
+    private readonly countersExport: AccountingCountersExportService,
   ) {}
 
   @Get()
@@ -60,6 +75,31 @@ export class AccountingClientsController {
     @Query() query: ListAccountingClientsDto,
   ) {
     return this.accountingClientsService.list(tenantId, query);
+  }
+
+  /** Totales del mes para los filtros rápidos (faltan, fotos por revisar, sin dato, listos). */
+  @Get('summary')
+  summary(
+    @CurrentTenant() tenantId: string,
+    @Query() query: AccountingClientsSummaryDto,
+  ) {
+    return this.accountingClientsService.summary(tenantId, query.search);
+  }
+
+  /** Excel con los contadores del mes (una fila por contador; "Sin contador" para los que faltan). */
+  @Get('counters/export')
+  async exportCounters(
+    @CurrentTenant() tenantId: string,
+    @Query() query: ExportAccountingCountersDto,
+  ) {
+    const { buffer, fileName } = await this.countersExport.exportMonth(
+      tenantId,
+      query.month,
+    );
+    return new StreamableFile(buffer, {
+      type: XLSX_MIME,
+      disposition: `attachment; filename="${fileName}"`,
+    });
   }
 
   @Post()
@@ -97,6 +137,40 @@ export class AccountingClientsController {
     @Body() dto: UpdateAccountingClientStatusDto,
   ) {
     return this.accountingClientsService.setStatus(tenantId, id, dto, userId);
+  }
+
+  /** Contador cargado por un operador (ej. el cliente mandó una foto): con el primero del mes no se le escribe más. */
+  @Post(':id/counters')
+  addCounter(
+    @CurrentTenant() tenantId: string,
+    @CurrentUser('id') userId: string,
+    @Param('id') id: string,
+    @Body() dto: AddAccountingCounterDto,
+  ) {
+    return this.counterService.addCounters({
+      tenantId,
+      clientId: id,
+      values: [dto.value],
+      source: AccountingCounterSource.OPERATOR,
+      userId,
+    });
+  }
+
+  /** Fotos y archivos que mandó el cliente este mes, para leer el contador. */
+  @Get(':id/media')
+  listMedia(@CurrentTenant() tenantId: string, @Param('id') id: string) {
+    return this.counterService.listMedia(tenantId, id);
+  }
+
+  /** Borra un contador mal cargado; si era el único del mes, el cliente vuelve a recibir mensajes. */
+  @Delete(':id/counters/:readingId')
+  removeCounter(
+    @CurrentTenant() tenantId: string,
+    @CurrentUser('id') userId: string,
+    @Param('id') id: string,
+    @Param('readingId') readingId: string,
+  ) {
+    return this.counterService.removeCounter(tenantId, id, readingId, userId);
   }
 
   /** Vuelve "Respondió" a No: el cliente recibe de nuevo los mensajes programados del mes, desde el inicial. */

@@ -1,5 +1,6 @@
 import {
   AccountingClient,
+  AccountingCounterSource,
   AccountingOptOutOrigin,
   AccountingReplyOrigin,
 } from '@prisma/client';
@@ -8,6 +9,9 @@ import { toDeliveryFields } from '../whatsapp/message-delivery.mapper';
 import { PrismaService } from '../prisma/prisma.service';
 import { MetaCloudApiService } from '../whatsapp/providers/meta-cloud-api.service';
 import { AccountingClientOptOutService } from '../accounting-clients/services/accounting-client-opt-out.service';
+import { AccountingCounterService } from '../accounting-clients/services/accounting-counter.service';
+import { formatCounterValues } from './counter-reading.parser';
+import { classifyAccountingReply } from './reply-kind.classifier';
 import { readArgentinaClock } from './argentina-clock';
 import { parseOutreachMessages } from './outreach-messages';
 import {
@@ -26,15 +30,18 @@ interface ReplyParams {
   phone: string;
   /** Texto del mensaje del cliente: BAJA / ALTA cambian su suscripción */
   text?: string;
+  /** Tipo del adjunto (image/jpeg, application/pdf...): una foto o un archivo queda para revisar */
+  mediaType?: string;
 }
 
 /**
  * Respuestas de clientes en la línea de Contadores. No hay conversación con IA:
  * - BAJA / ALTA (solo esa palabra) dan de baja o de alta al cliente y se le confirma.
- * - La primera respuesta del mes marca "Respondió" y corta los envíos programados. Recibe la respuesta
- *   automática (ej. "Muchas gracias por responder.") solo si este mes ya se le envió algún mensaje
- *   programado y no está dado de baja: si escribe sin que le hayamos escrito, no se le contesta.
- *   Las respuestas siguientes solo se registran.
+ * - Si el mensaje trae el contador (números de 3 a 9 cifras, puede mandar varios: uno por máquina),
+ *   se guarda, no se le escribe más en el mes y se le confirma el número (salvo que esté dado de baja).
+ * - Si manda una foto o un archivo, queda "Foto por revisar" hasta que un operador cargue el contador.
+ * - Si responde sin el contador (o con foto), se marca "Respondió" y no se le contesta: ese día no
+ *   recibe más mensajes programados y al día siguiente se le vuelve a escribir.
  */
 @Injectable()
 export class AccountingReplyService {
@@ -44,6 +51,7 @@ export class AccountingReplyService {
     private readonly prisma: PrismaService,
     private readonly metaCloudApi: MetaCloudApiService,
     private readonly optOutService: AccountingClientOptOutService,
+    private readonly counterService: AccountingCounterService,
   ) {}
 
   async handleReply(params: ReplyParams) {
@@ -63,9 +71,7 @@ export class AccountingReplyService {
     const monthKey = readArgentinaClock(now).monthKey;
     const isFirstReplyThisCycle =
       !client.hasReplied || client.cycleMonth !== monthKey;
-    // Solo se agradece una respuesta a un mensaje programado de este mes
-    const receivedOutreachThisCycle =
-      client.cycleMonth === monthKey && client.lastOutreachLevel !== null;
+    const reply = classifyAccountingReply(params.text, params.mediaType);
 
     await this.prisma.accountingClient.update({
       where: { id: client.id },
@@ -74,6 +80,7 @@ export class AccountingReplyService {
         lastReplyAt: now,
         unansweredCount: 0,
         cycleMonth: monthKey,
+        ...(reply.kind === 'MEDIA' && { pendingMediaAt: now }),
         // En qué nivel de la campaña respondió (solo la primera respuesta del ciclo)
         ...(isFirstReplyThisCycle && {
           replyOrigin: AccountingReplyOrigin.WHATSAPP,
@@ -82,28 +89,36 @@ export class AccountingReplyService {
         }),
       },
     });
-    if (
-      !isFirstReplyThisCycle ||
-      client.optedOutAt ||
-      !receivedOutreachThisCycle
-    )
-      return;
+
+    if (reply.kind !== 'COUNTER') return;
+    const { counters } = reply;
+
+    await this.counterService.addCounters({
+      tenantId,
+      clientId: client.id,
+      values: counters,
+      source: AccountingCounterSource.WHATSAPP,
+    });
+    this.logger.log(
+      `[Contadores] ${client.name} mandó el contador: ${counters.join(', ')}`,
+    );
+    if (client.optedOutAt) return;
 
     const config = await this.prisma.accountingOutreachConfig.findUnique({
       where: { agentId },
     });
-    const autoReply = config?.isEnabled
+    const confirmation = config?.isEnabled
       ? parseOutreachMessages(config.messages).final.body.trim()
       : '';
-    if (!autoReply) return;
+    if (!confirmation) return;
 
     await this.sendText(
       params,
       client,
-      renderOutreachBody(autoReply, client.name),
-    );
-    this.logger.log(
-      `[Contadores] ${client.name} respondió: respuesta automática enviada`,
+      renderOutreachBody(confirmation, client.name).replace(
+        /\{\{contador\}\}/g,
+        formatCounterValues(counters),
+      ),
     );
   }
 

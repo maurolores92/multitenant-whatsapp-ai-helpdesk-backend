@@ -14,7 +14,6 @@ const SETTINGS: OutreachScheduleSettings = {
 
 const CLIENT: OutreachClientState = {
   isActive: true,
-  hasReplied: false,
   lastAiMessageAt: null,
   cycleMonth: '2026-12',
 };
@@ -106,15 +105,41 @@ describe('decideOutreach', () => {
     expect(after).toBeNull();
   });
 
-  it('no debe escribirle a inactivos, a quienes ya respondieron ni a clientes de otro ciclo', () => {
+  it('no debe escribirle a inactivos, a quienes ya mandaron el contador ni a clientes de otro ciclo', () => {
     const clients = [
       { ...CLIENT, isActive: false },
-      { ...CLIENT, hasReplied: true },
+      { ...CLIENT, counterReceivedAt: ar(1, 10) },
       { ...CLIENT, cycleMonth: '2026-11' },
     ];
 
     const result = clients.map((client) => decideAt(client, ar(2, 10)));
 
     expect(result).toEqual([null, null, null]);
+  });
+
+  it('no debe volver a escribirle hoy a quien respondió hoy sin el contador', () => {
+    const repliedToday = {
+      ...CLIENT,
+      lastAiMessageAt: ar(2, 9),
+      lastOutreachLevel: 0,
+      lastReplyAt: ar(2, 10),
+    };
+
+    const result = decideAt(repliedToday, ar(2, 17));
+
+    expect(result).toBeNull();
+  });
+
+  it('debe volver a escribirle al día siguiente a quien respondió sin el contador', () => {
+    const repliedYesterday = {
+      ...CLIENT,
+      lastAiMessageAt: ar(2, 9),
+      lastOutreachLevel: 0,
+      lastReplyAt: ar(2, 10),
+    };
+
+    const result = decideAt(repliedYesterday, ar(3, 9));
+
+    expect(result).toEqual({ kind: 'INSISTENCE', insistenceNumber: 1 });
   });
 });

@@ -77,6 +77,8 @@ describe('AccountingOutreachScheduler', () => {
       where: { OR: [{ cycleMonth: null }, { cycleMonth: { not: '2026-12' } }] },
       data: {
         hasReplied: false,
+        counterReceivedAt: null,
+        pendingMediaAt: null,
         unansweredCount: 0,
         lastOutreachLevel: null,
         repliedAtLevel: null,
@@ -167,10 +169,9 @@ describe('AccountingOutreachScheduler', () => {
       0,
     );
     const summaries = prisma.accountingOutreachConfig.update.mock.calls.map(
-      ([args]: [{ where: { id: string }; data: { lastRunSummary: string } }]) => [
-        args.where.id,
-        args.data.lastRunSummary,
-      ],
+      ([args]: [
+        { where: { id: string }; data: { lastRunSummary: string } },
+      ]) => [args.where.id, args.data.lastRunSummary],
     );
     expect(summaries).toEqual([
       ['cfg-1', '0 enviados. Error: Falla inesperada: conexión perdida'],

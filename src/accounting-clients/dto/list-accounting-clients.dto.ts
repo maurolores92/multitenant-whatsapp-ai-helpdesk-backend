@@ -8,6 +8,8 @@ import {
   MaxLength,
   Min,
 } from 'class-validator';
+import { ACCOUNTING_CLIENT_STAGES } from '../accounting-client-stage';
+import type { AccountingClientStage } from '../accounting-client-stage';
 
 export const ACCOUNTING_CLIENT_SORT_FIELDS = [
   'name',
@@ -49,6 +51,11 @@ export class ListAccountingClientsDto {
   @IsOptional()
   @IsIn(['active', 'inactive', 'opted_out'])
   status?: 'active' | 'inactive' | 'opted_out';
+
+  /** Etapa del mes: faltan, fotos por revisar, respondieron sin dato, listos */
+  @IsOptional()
+  @IsIn(ACCOUNTING_CLIENT_STAGES)
+  stage?: AccountingClientStage;
 
   @IsOptional()
   @IsIn(ACCOUNTING_CLIENT_SORT_FIELDS)

@@ -1,6 +1,7 @@
 import { PrismaService } from '../prisma/prisma.service';
 import { MetaCloudApiService } from '../whatsapp/providers/meta-cloud-api.service';
 import { AccountingClientOptOutService } from '../accounting-clients/services/accounting-client-opt-out.service';
+import { AccountingCounterService } from '../accounting-clients/services/accounting-counter.service';
 import { AccountingReplyService } from './accounting-reply.service';
 import { OPT_IN_CONFIRMATION, OPT_OUT_CONFIRMATION } from './opt-out-keyword';
 
@@ -11,6 +12,9 @@ jest.mock(
   '../accounting-clients/services/accounting-client-opt-out.service',
   () => ({ AccountingClientOptOutService: class {} }),
 );
+jest.mock('../accounting-clients/services/accounting-counter.service', () => ({
+  AccountingCounterService: class {},
+}));
 jest.mock('./outreach-conversation.recorder', () => ({
   recordOutreachMessage: jest.fn(),
   renderOutreachBody: (body: string, name: string) =>
@@ -27,7 +31,7 @@ describe('AccountingReplyService', () => {
       accountingOutreachConfig: {
         findUnique: jest.fn().mockResolvedValue({
           isEnabled: true,
-          messages: { final: { body: 'Gracias {{1}}' } },
+          messages: { final: { body: 'Gracias {{1}}, contador {{contador}}' } },
         }),
       },
     };
@@ -37,12 +41,14 @@ describe('AccountingReplyService', () => {
         .mockResolvedValue({ whatsappMessageId: 'wamid-1' }),
     };
     const optOut = { setOptOut: jest.fn() };
+    const counters = { addCounters: jest.fn() };
     const service = new AccountingReplyService(
       prisma as unknown as PrismaService,
       meta as unknown as MetaCloudApiService,
       optOut as unknown as AccountingClientOptOutService,
+      counters as unknown as AccountingCounterService,
     );
-    return { prisma, meta, optOut, service };
+    return { prisma, meta, optOut, counters, service };
   };
   const params = {
     tenantId: 'tenant-1',
@@ -50,8 +56,8 @@ describe('AccountingReplyService', () => {
     phone: '+5492266539219',
   };
 
-  it('debe marcar la primera respuesta del mes y enviar el mensaje final', async () => {
-    const { prisma, meta, service } = build({
+  it('debe guardar el contador que manda el cliente y confirmárselo', async () => {
+    const { prisma, meta, counters, service } = build({
       id: 'c-1',
       name: 'Faberi',
       hasReplied: false,
@@ -59,14 +65,84 @@ describe('AccountingReplyService', () => {
       lastOutreachLevel: 0,
     });
 
-    await service.handleReply(params);
+    await service.handleReply({ ...params, text: 'El contador es 45.320' });
 
     expect(prisma.accountingClient.update.mock.calls[0]).toMatchObject([
       { where: { id: 'c-1' }, data: { hasReplied: true, unansweredCount: 0 } },
     ]);
+    expect(counters.addCounters).toHaveBeenCalledWith({
+      tenantId: 'tenant-1',
+      clientId: 'c-1',
+      values: [45320],
+      source: 'WHATSAPP',
+    });
     expect(meta.sendTextMessage).toHaveBeenCalledWith(
-      expect.objectContaining({ text: 'Gracias Faberi' }),
+      expect.objectContaining({ text: 'Gracias Faberi, contador 45.320' }),
     );
+  });
+
+  it('debe guardar varios contadores de un mismo mensaje', async () => {
+    const { counters, meta, service } = build({
+      id: 'c-1',
+      name: 'Faberi',
+      cycleMonth: '2026-12',
+    });
+
+    await service.handleReply({
+      ...params,
+      text: 'Equipo 1: 12.004 y equipo 2: 850',
+    });
+
+    expect(counters.addCounters).toHaveBeenCalledWith(
+      expect.objectContaining({ values: [12004, 850] }),
+    );
+    expect(meta.sendTextMessage).toHaveBeenCalledWith(
+      expect.objectContaining({
+        text: 'Gracias Faberi, contador 12.004 y 850',
+      }),
+    );
+  });
+
+  it('no debe contestar si responde sin el contador, pero sí marcar que respondió', async () => {
+    const { prisma, meta, counters, service } = build({
+      id: 'c-1',
+      name: 'Faberi',
+      hasReplied: false,
+      cycleMonth: '2026-12',
+      lastOutreachLevel: 1,
+    });
+
+    await service.handleReply({ ...params, text: 'Hola, mañana te lo paso' });
+
+    expect(prisma.accountingClient.update.mock.calls[0]).toMatchObject([
+      { data: { hasReplied: true } },
+    ]);
+    expect(counters.addCounters).not.toHaveBeenCalled();
+    expect(meta.sendTextMessage).not.toHaveBeenCalled();
+  });
+
+  it('debe dejar la foto para revisar sin contestar ni guardar contador', async () => {
+    const { prisma, meta, counters, service } = build({
+      id: 'c-1',
+      name: 'Faberi',
+      hasReplied: false,
+      cycleMonth: '2026-12',
+      lastOutreachLevel: 0,
+    });
+
+    await service.handleReply({
+      ...params,
+      text: '[Imagen enviada por el cliente]',
+      mediaType: 'image/jpeg',
+    });
+
+    const [[updateArgs]] = prisma.accountingClient.update.mock.calls as [
+      [{ data: { hasReplied: boolean; pendingMediaAt?: Date } }],
+    ];
+    expect(updateArgs.data.hasReplied).toBe(true);
+    expect(updateArgs.data.pendingMediaAt).toBeInstanceOf(Date);
+    expect(counters.addCounters).not.toHaveBeenCalled();
+    expect(meta.sendTextMessage).not.toHaveBeenCalled();
   });
 
   it('debe guardar en qué nivel de la campaña respondió el cliente', async () => {
@@ -159,13 +235,11 @@ describe('AccountingReplyService', () => {
     });
 
     expect(optOut.setOptOut).not.toHaveBeenCalled();
-    expect(meta.sendTextMessage).toHaveBeenCalledWith(
-      expect.objectContaining({ text: 'Gracias Faberi' }),
-    );
+    expect(meta.sendTextMessage).not.toHaveBeenCalled();
   });
 
-  it('no debe enviar el mensaje final a un cliente dado de baja que responde otra cosa', async () => {
-    const { prisma, meta, optOut, service } = build({
+  it('debe guardar el contador de un cliente dado de baja, pero sin contestarle', async () => {
+    const { prisma, meta, optOut, counters, service } = build({
       id: 'c-1',
       name: 'Faberi',
       hasReplied: false,
@@ -173,15 +247,16 @@ describe('AccountingReplyService', () => {
       optedOutAt: new Date('2026-11-02T12:00:00Z'),
     });
 
-    await service.handleReply({ ...params, text: 'Hola, consulta' });
+    await service.handleReply({ ...params, text: 'El contador es 45320' });
 
     expect(prisma.accountingClient.update).toHaveBeenCalled();
+    expect(counters.addCounters).toHaveBeenCalled();
     expect(optOut.setOptOut).not.toHaveBeenCalled();
     expect(meta.sendTextMessage).not.toHaveBeenCalled();
   });
 
   it('debe tratar ALTA como una respuesta común si el cliente no estaba dado de baja', async () => {
-    const { meta, optOut, service } = build({
+    const { prisma, meta, optOut, service } = build({
       id: 'c-1',
       name: 'Faberi',
       hasReplied: false,
@@ -192,24 +267,8 @@ describe('AccountingReplyService', () => {
     await service.handleReply({ ...params, text: 'alta' });
 
     expect(optOut.setOptOut).not.toHaveBeenCalled();
-    expect(meta.sendTextMessage).toHaveBeenCalledWith(
-      expect.objectContaining({ text: 'Gracias Faberi' }),
-    );
-  });
-
-  it('no debe enviar la respuesta automática si este mes no se le envió ningún mensaje', async () => {
-    const { prisma, meta, service } = build({
-      id: 'c-1',
-      name: 'Faberi',
-      hasReplied: false,
-      cycleMonth: '2026-12',
-      lastOutreachLevel: null,
-    });
-
-    await service.handleReply(params);
-
     expect(prisma.accountingClient.update.mock.calls[0]).toMatchObject([
-      { where: { id: 'c-1' }, data: { hasReplied: true } },
+      { data: { hasReplied: true } },
     ]);
     expect(meta.sendTextMessage).not.toHaveBeenCalled();
   });

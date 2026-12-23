@@ -1,0 +1,112 @@
+import { NotFoundException } from '@nestjs/common';
+import { AccountingCounterSource } from '@prisma/client';
+import { PrismaService } from '../../prisma/prisma.service';
+import { AuditService } from '../../audit/audit.service';
+import { readArgentinaClock } from '../../accounting-outreach/argentina-clock';
+import { AccountingCounterService } from './accounting-counter.service';
+
+const currentCycle = readArgentinaClock(new Date()).monthKey;
+
+const buildService = (
+  client: unknown,
+  options: { reading?: unknown; remaining?: unknown[] } = {},
+) => {
+  const prisma = {
+    accountingClient: {
+      findFirst: jest.fn().mockResolvedValue(client),
+      update: jest.fn(),
+    },
+    accountingCounterReading: {
+      createMany: jest.fn(),
+      findFirst: jest.fn().mockResolvedValue(options.reading ?? null),
+      findMany: jest.fn().mockResolvedValue(options.remaining ?? []),
+      delete: jest.fn(),
+    },
+  };
+  const audit = { log: jest.fn() };
+  const service = new AccountingCounterService(
+    prisma as unknown as PrismaService,
+    audit as unknown as AuditService,
+  );
+  return { prisma, audit, service };
+};
+
+describe('AccountingCounterService', () => {
+  it('debe guardar los contadores del mes y marcar que ya llegó el contador', async () => {
+    const { prisma, service } = buildService({
+      id: 'c-1',
+      counterReceivedAt: null,
+    });
+
+    await service.addCounters({
+      tenantId: 'tenant-1',
+      clientId: 'c-1',
+      values: [45320, 12004],
+      source: AccountingCounterSource.WHATSAPP,
+    });
+
+    const [[createArgs]] = prisma.accountingCounterReading.createMany.mock
+      .calls as [[{ data: { value: number; cycleMonth: string }[] }]];
+    expect(createArgs.data.map((d) => d.value)).toEqual([45320, 12004]);
+    expect(createArgs.data[0].cycleMonth).toBe(currentCycle);
+    const [[updateArgs]] = prisma.accountingClient.update.mock.calls as [
+      [{ data: { counterReceivedAt: Date; pendingMediaAt: null } }],
+    ];
+    expect(updateArgs.data.counterReceivedAt).toBeInstanceOf(Date);
+    expect(updateArgs.data.pendingMediaAt).toBeNull();
+  });
+
+  it('no debe cambiar la fecha del primer contador si ya había uno, pero sí dar por revisada la foto', async () => {
+    const { prisma, service } = buildService({
+      id: 'c-1',
+      counterReceivedAt: new Date('2026-12-02T12:00:00Z'),
+    });
+
+    await service.addCounters({
+      tenantId: 'tenant-1',
+      clientId: 'c-1',
+      values: [850],
+      source: AccountingCounterSource.OPERATOR,
+      userId: 'user-1',
+    });
+
+    expect(prisma.accountingClient.update).toHaveBeenCalledWith({
+      where: { id: 'c-1' },
+      data: { pendingMediaAt: null },
+    });
+  });
+
+  it('debe volver a escribirle al cliente si se borra el único contador del mes', async () => {
+    const { prisma, service } = buildService(
+      { id: 'c-1', counterReceivedAt: new Date() },
+      {
+        reading: { id: 'r-1', value: 45320, cycleMonth: currentCycle },
+        remaining: [],
+      },
+    );
+
+    await service.removeCounter('tenant-1', 'c-1', 'r-1', 'user-1');
+
+    expect(prisma.accountingCounterReading.delete).toHaveBeenCalledWith({
+      where: { id: 'r-1' },
+    });
+    expect(prisma.accountingClient.update).toHaveBeenCalledWith({
+      where: { id: 'c-1' },
+      data: { counterReceivedAt: null },
+    });
+  });
+
+  it('no debe tocar clientes de otra compañía', async () => {
+    const { prisma, service } = buildService(null);
+
+    const act = service.addCounters({
+      tenantId: 'tenant-1',
+      clientId: 'c-otro',
+      values: [45320],
+      source: AccountingCounterSource.OPERATOR,
+    });
+
+    await expect(act).rejects.toThrow(NotFoundException);
+    expect(prisma.accountingCounterReading.createMany).not.toHaveBeenCalled();
+  });
+});

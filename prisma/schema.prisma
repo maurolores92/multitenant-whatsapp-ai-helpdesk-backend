@@ -155,23 +155,24 @@ model Tenant {
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
-  users               User[]
-  customers           Customer[]
-  equipments          Equipment[]
-  conversations       Conversation[]
-  tickets             Ticket[]
-  messages            Message[]
-  auditLogs           AuditLog[]
-  notifications       Notification[]
-  aiRules             AiRule[]
-  aiKnowledgeItems    AiKnowledgeItem[]
-  aiTrainingExamples  AiTrainingExample[]
-  erpIntegration      ErpIntegration?
-  problemTypes        ProblemType[]
-  erpMachineSnapshots ErpMachineSnapshot[]
-  whatsappAgents      WhatsAppAgent[]
-  accountingClients   AccountingClient[]
-  vipContacts         VipContact[]
+  users                     User[]
+  customers                 Customer[]
+  equipments                Equipment[]
+  conversations             Conversation[]
+  tickets                   Ticket[]
+  messages                  Message[]
+  auditLogs                 AuditLog[]
+  notifications             Notification[]
+  aiRules                   AiRule[]
+  aiKnowledgeItems          AiKnowledgeItem[]
+  aiTrainingExamples        AiTrainingExample[]
+  erpIntegration            ErpIntegration?
+  problemTypes              ProblemType[]
+  erpMachineSnapshots       ErpMachineSnapshot[]
+  whatsappAgents            WhatsAppAgent[]
+  accountingClients         AccountingClient[]
+  accountingCounterReadings AccountingCounterReading[]
+  vipContacts               VipContact[]
 
   @@map("tenants")
 }
@@ -668,6 +669,10 @@ model AccountingClient {
   cycleMonth        String? // Mes del ciclo actual (aaaa-mm, hora argentina). Al cambiar de mes se reinicia el seguimiento
   optedOutAt        DateTime? // Pidió la baja: no recibe ningún mensaje programado hasta que vuelva a darse de alta
   optOutOrigin      AccountingOptOutOrigin? // Cómo se registró la baja (null: no está dado de baja)
+  counterReceivedAt DateTime? // Primer contador recibido en el ciclo: no se le escribe más en el mes (null: falta el contador)
+  pendingMediaAt    DateTime? // Mandó una foto o un archivo en el ciclo y todavía no se cargó el contador ("Foto por revisar")
+
+  counterReadings AccountingCounterReading[]
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -676,7 +681,32 @@ model AccountingClient {
   @@index([tenantId, hasReplied])
   @@index([tenantId, isActive])
   @@index([tenantId, optedOutAt])
+  @@index([tenantId, counterReceivedAt])
   @@map("accounting_clients")
+}
+
+/// Contador de páginas informado por un Cliente Contador (puede mandar varios en el mes: uno por máquina)
+model AccountingCounterReading {
+  id       String           @id @default(uuid())
+  tenantId String
+  tenant   Tenant           @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  clientId String
+  client   AccountingClient @relation(fields: [clientId], references: [id], onDelete: Cascade)
+
+  cycleMonth      String // Mes del ciclo (aaaa-mm, hora argentina)
+  value           Int
+  source          AccountingCounterSource
+  createdByUserId String? // Operador que lo cargó (null: llegó por WhatsApp)
+  createdAt       DateTime                @default(now())
+
+  @@index([tenantId, clientId, cycleMonth])
+  @@map("accounting_counter_readings")
+}
+
+/// Cómo llegó un contador
+enum AccountingCounterSource {
+  WHATSAPP // El cliente lo escribió por WhatsApp
+  OPERATOR // Lo cargó un operador (ej. el cliente mandó una foto)
 }
 
 /// Cómo se registró la baja de un Cliente Contador
