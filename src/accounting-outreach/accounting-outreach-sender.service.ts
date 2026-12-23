@@ -1,4 +1,4 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, Logger } from '@nestjs/common';
 import { AccountingClient } from '@prisma/client';
 import { toDeliveryFields } from '../whatsapp/message-delivery.mapper';
 import { PrismaService } from '../prisma/prisma.service';
@@ -14,9 +14,13 @@ export type OutreachSendResult = { ok: true } | { ok: false; error: string };
 /**
  * Envía una plantilla programada (nivel 0 = inicial, N = insistencia N) y actualiza el seguimiento del cliente.
  * Si Meta rechaza el envío, no se cuenta como enviado.
+ * Si Meta lo envió, el cliente se marca como enviado antes que nada (así no se le repite el mensaje)
+ * y una falla al copiarlo en el chat solo se registra en el log.
  */
 @Injectable()
 export class AccountingOutreachSenderService {
+  private readonly logger = new Logger(AccountingOutreachSenderService.name);
+
   constructor(
     private readonly prisma: PrismaService,
     private readonly metaCloudApi: MetaCloudApiService,
@@ -46,16 +50,22 @@ export class AccountingOutreachSenderService {
         lastOutreachLevel: level,
       },
     });
-    await recordOutreachMessage(this.prisma, {
-      ...target,
-      phone: client.phone,
-      contactName: client.name,
-      content: renderOutreachBody(
-        message.body || `[Plantilla ${message.templateName}]`,
-        client.name,
-      ),
-      delivery: toDeliveryFields({ status: 'SENT', whatsappMessageId: result.whatsappMessageId }),
-    });
+    try {
+      await recordOutreachMessage(this.prisma, {
+        ...target,
+        phone: client.phone,
+        contactName: client.name,
+        content: renderOutreachBody(
+          message.body || `[Plantilla ${message.templateName}]`,
+          client.name,
+        ),
+        delivery: toDeliveryFields({ status: 'SENT', whatsappMessageId: result.whatsappMessageId }),
+      });
+    } catch (error) {
+      this.logger.error(
+        `[Contadores] Plantilla enviada a ${client.name}, pero no se pudo copiar en su chat: ${(error as Error).message}`,
+      );
+    }
     return { ok: true };
   }
 }

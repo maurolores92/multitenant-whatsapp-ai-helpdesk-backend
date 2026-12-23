@@ -17,7 +17,7 @@ export const MAX_SENDS_PER_RUN = 40;
 /**
  * Envíos programados de Contadores. Cada 5 minutos (hora argentina):
  * 1. Al cambiar de mes reinicia "Respondió" y "Sin respuesta" de todos los clientes (sin historial).
- * 2. Para cada módulo con envíos activos, en cada horario de los días de campaña manda a quien no
+ * 2. Para cada módulo con envíos activos (cada uno aislado: si uno falla, siguen los demás), en cada horario de los días de campaña manda a quien no
  *    respondió su mensaje siguiente: inicial, insistencia nivel 1 e insistencia nivel 2 (máximo 3).
  */
 @Injectable()
@@ -56,7 +56,30 @@ export class AccountingOutreachScheduler {
       },
     });
     for (const config of configs) {
+      await this.runIsolated(config, clock);
+    }
+  }
+
+  /**
+   * Procesa un módulo sin afectar a los demás: si falla (base de datos, datos inválidos),
+   * se registra el error en su última ejecución y se sigue con el próximo módulo.
+   */
+  private async runIsolated(
+    config: AccountingOutreachConfig,
+    clock: ArgentinaClock,
+  ) {
+    try {
       await this.runForConfig(config, clock);
+    } catch (error) {
+      const message = (error as Error).message || 'error desconocido';
+      this.logger.error(
+        `[Contadores] Falló el módulo ${config.agentId} (tenant ${config.tenantId}): ${message}`,
+      );
+      await this.saveRunSummary(
+        config.id,
+        0,
+        `Falla inesperada: ${message}`,
+      ).catch(() => undefined);
     }
   }
 

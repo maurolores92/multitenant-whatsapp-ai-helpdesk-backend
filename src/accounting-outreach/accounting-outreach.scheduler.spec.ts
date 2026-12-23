@@ -145,6 +145,39 @@ describe('AccountingOutreachScheduler', () => {
     );
   });
 
+  it('debe seguir con los demás módulos si uno falla de forma inesperada', async () => {
+    const pending = client({ id: 'nuevo' });
+    const { sender, prisma, scheduler } = build([pending]);
+    const otherConfig = { ...CONFIG, id: 'cfg-2', tenantId: 'tenant-2' };
+    prisma.accountingOutreachConfig.findMany.mockResolvedValue([
+      CONFIG,
+      otherConfig,
+    ]);
+    prisma.accountingClient.findMany
+      .mockRejectedValueOnce(new Error('conexión perdida'))
+      .mockResolvedValueOnce([pending]);
+
+    await scheduler.runOnce(ar(1, 9));
+
+    expect(sender.sendTemplate).toHaveBeenCalledTimes(1);
+    expect(sender.sendTemplate).toHaveBeenCalledWith(
+      otherConfig,
+      pending,
+      CONFIG.messages.initial,
+      0,
+    );
+    const summaries = prisma.accountingOutreachConfig.update.mock.calls.map(
+      ([args]: [{ where: { id: string }; data: { lastRunSummary: string } }]) => [
+        args.where.id,
+        args.data.lastRunSummary,
+      ],
+    );
+    expect(summaries).toEqual([
+      ['cfg-1', '0 enviados. Error: Falla inesperada: conexión perdida'],
+      ['cfg-2', '1 enviados'],
+    ]);
+  });
+
   it('no debe enviar nada antes del día y la hora configurados', async () => {
     const { sender, scheduler } = build([client({})]);
 
