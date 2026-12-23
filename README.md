@@ -55,7 +55,7 @@ El panel funciona sin claves externas. Para recibir y responder mensajes reales 
 | --------------------------- | -------------------------------------------------------------------------------- |
 | `POSTGRES_*`                | Conexión a PostgreSQL. Si `POSTGRES_HOST` está vacío, se usa `DATABASE_URL`       |
 | `DATABASE_URL`              | La misma conexión, para los comandos de Prisma                                   |
-| `JWT_SECRET`                | Firma las sesiones. Obligatoria en producción                                    |
+| `JWT_SECRET`                | Firma las sesiones. Obligatoria siempre (también en desarrollo)                  |
 | `CORS_ORIGINS`              | Sitios que pueden usar la API, separados por coma                                |
 | `SEED_ADMIN_PASSWORD`       | Contraseña de los usuarios iniciales. En producción se ignora                    |
 | `META_APP_SECRET`           | Valida la firma de cada aviso de Meta. Sin ella se rechazan los mensajes          |

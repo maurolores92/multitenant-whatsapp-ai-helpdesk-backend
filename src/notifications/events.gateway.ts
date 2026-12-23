@@ -52,8 +52,8 @@ export class EventsGateway implements OnGatewayConnection, OnGatewayDisconnect {
 
       let user: any = null;
 
-      // 2. Intentar validar JWT si se proporcionó un token real
-      if (token && token !== 'demo-token' && token !== 'demo-jwt-token') {
+      // 2. Validar el JWT: sin un token válido no hay conexión (en ningún entorno)
+      if (token && typeof token === 'string') {
         try {
           const payload = this.jwtService.verify(token, {
             secret: resolveJwtSecret(),
@@ -63,16 +63,8 @@ export class EventsGateway implements OnGatewayConnection, OnGatewayDisconnect {
             include: { tenant: true },
           });
         } catch (jwtErr) {
-          this.logger.warn(`Token WS no verificado (${jwtErr.message}). Evaluando modo fallback de desarrollo.`);
+          this.logger.warn(`Token WS no verificado (${jwtErr.message}).`);
         }
-      }
-
-      // 3. Fallback de desarrollo si el token es demo o si no hay token aún (nunca en producción)
-      if (!user && process.env.NODE_ENV !== 'production') {
-        user = await this.prisma.user.findFirst({
-          where: { isActive: true },
-          include: { tenant: true },
-        });
       }
 
       if (!user || !user.isActive || (user.tenant && !user.tenant.isActive)) {
@@ -82,7 +74,7 @@ export class EventsGateway implements OnGatewayConnection, OnGatewayDisconnect {
         return;
       }
 
-      // 4. Asignar sesión en socket
+      // 3. Asignar sesión en socket
       client.data.user = {
         id: user.id,
         name: user.name,
@@ -90,7 +82,7 @@ export class EventsGateway implements OnGatewayConnection, OnGatewayDisconnect {
         tenantId: user.tenantId,
       };
 
-      // 5. Unir a salas correspondientes
+      // 4. Unir a salas correspondientes
       const userRoom = `user_${user.id}`;
       await client.join(userRoom);
 

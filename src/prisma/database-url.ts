@@ -1,6 +1,7 @@
 /**
  * Construye la URL de PostgreSQL a partir de las variables POSTGRES_* cuando
  * POSTGRES_HOST está definido; de lo contrario conserva DATABASE_URL.
+ * La contraseña sale solo de POSTGRES_PASSWORD: en producción no se usa ningún valor por defecto.
  */
 export function resolveDatabaseUrl(
   env: NodeJS.ProcessEnv = process.env,
@@ -11,7 +12,13 @@ export function resolveDatabaseUrl(
   }
 
   const user = encodeURIComponent(env.POSTGRES_USER?.trim() || 'postgres');
-  const password = encodeURIComponent(env.POSTGRES_PASSWORD || 'postgres');
+  const rawPassword = env.POSTGRES_PASSWORD ?? '';
+  if (!rawPassword && env.NODE_ENV === 'production') {
+    throw new Error(
+      'POSTGRES_PASSWORD es obligatoria en producción: cargala en Coolify y volvé a desplegar.',
+    );
+  }
+  const password = encodeURIComponent(rawPassword);
   const port = env.POSTGRES_PORT?.trim() || '5432';
   const db = encodeURIComponent(env.POSTGRES_DB?.trim() || 'postgres');
 

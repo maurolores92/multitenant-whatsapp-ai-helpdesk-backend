@@ -1,28 +1,26 @@
-const DEVELOPMENT_JWT_SECRET = 'super-secret-jwt-key-change-in-production';
-
-/** Valores publicados en el repositorio: cualquiera que lo vea podría firmar sesiones con ellos. */
+/**
+ * Valores que alguna vez estuvieron publicados en el repositorio: cualquiera que los vea
+ * podría firmar sesiones con ellos, así que no se aceptan en ningún entorno.
+ */
 const KNOWN_JWT_SECRETS = new Set([
-  DEVELOPMENT_JWT_SECRET,
+  'super-secret-jwt-key-change-in-production',
   'change-this-secret-in-coolify',
   'tu-clave-secreta-jwt-super-segura',
 ]);
 
 /**
- * Clave con la que se firman y verifican las sesiones. En producción falla si
- * falta o es un valor de ejemplo; en desarrollo usa un valor por defecto.
+ * Clave con la que se firman y verifican las sesiones. Sale solo de la variable de entorno
+ * JWT_SECRET: el backend no arranca si falta o tiene un valor de ejemplo (también en desarrollo).
  */
 export function resolveJwtSecret(env: NodeJS.ProcessEnv = process.env): string {
   const secret = env.JWT_SECRET?.trim() ?? '';
 
-  if (
-    env.NODE_ENV === 'production' &&
-    (!secret || KNOWN_JWT_SECRETS.has(secret))
-  ) {
+  if (!secret || KNOWN_JWT_SECRETS.has(secret)) {
     throw new Error(
-      'JWT_SECRET falta o tiene un valor de ejemplo. Cargá en Coolify un valor propio, largo y aleatorio ' +
-        '(por ejemplo, la salida de: openssl rand -base64 48) y volvé a desplegar.',
+      'JWT_SECRET falta o tiene un valor de ejemplo. Cargá un valor propio, largo y aleatorio ' +
+        '(por ejemplo, la salida de: openssl rand -base64 48): en Coolify para producción y en backend/.env para desarrollo.',
     );
   }
 
-  return secret || DEVELOPMENT_JWT_SECRET;
+  return secret;
 }

@@ -1,26 +1,29 @@
 import { resolveJwtSecret } from './jwt-secret';
 
 describe('resolveJwtSecret', () => {
-  it.each([
-    undefined,
-    '',
-    '   ',
-    'super-secret-jwt-key-change-in-production',
-    'change-this-secret-in-coolify',
-    'tu-clave-secreta-jwt-super-segura',
-  ])('en producción rechaza %p', (JWT_SECRET) => {
-    expect(() =>
-      resolveJwtSecret({ NODE_ENV: 'production', JWT_SECRET }),
-    ).toThrow('JWT_SECRET');
-  });
+  it.each(['production', 'development', undefined])(
+    'en %p rechaza que falte o que tenga un valor de ejemplo',
+    (NODE_ENV) => {
+      const invalid = [
+        undefined,
+        '',
+        '   ',
+        'super-secret-jwt-key-change-in-production',
+        'change-this-secret-in-coolify',
+        'tu-clave-secreta-jwt-super-segura',
+      ];
 
-  it('en producción acepta un valor propio', () => {
+      for (const JWT_SECRET of invalid) {
+        expect(() => resolveJwtSecret({ NODE_ENV, JWT_SECRET })).toThrow(
+          'JWT_SECRET',
+        );
+      }
+    },
+  );
+
+  it('acepta un valor propio y le quita los espacios', () => {
     expect(
-      resolveJwtSecret({ NODE_ENV: 'production', JWT_SECRET: 'valor-propio' }),
+      resolveJwtSecret({ NODE_ENV: 'production', JWT_SECRET: ' valor-propio ' }),
     ).toBe('valor-propio');
-  });
-
-  it('en desarrollo permite que falte', () => {
-    expect(resolveJwtSecret({ NODE_ENV: 'development' })).toBeTruthy();
   });
 });

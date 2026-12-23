@@ -9,11 +9,11 @@ services:
       POSTGRES_HOST: ${POSTGRES_HOST:-postgres}
       POSTGRES_PORT: ${POSTGRES_PORT:-5432}
       POSTGRES_USER: ${POSTGRES_USER:-postgres}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-postgres}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Falta POSTGRES_PASSWORD (cargala en Coolify)}
       POSTGRES_DB: ${POSTGRES_DB:-postgres}
-      DATABASE_URL: postgresql://${POSTGRES_USER:-postgres}:${POSTGRES_PASSWORD:-postgres}@${POSTGRES_HOST:-postgres}:${POSTGRES_PORT:-5432}/${POSTGRES_DB:-postgres}?schema=public
+      DATABASE_URL: postgresql://${POSTGRES_USER:-postgres}:${POSTGRES_PASSWORD:?Falta POSTGRES_PASSWORD (cargala en Coolify)}@${POSTGRES_HOST:-postgres}:${POSTGRES_PORT:-5432}/${POSTGRES_DB:-postgres}?schema=public
       # Obligatorio: valor propio, largo y aleatorio. Sin él (o con uno de ejemplo) el backend no arranca.
-      JWT_SECRET: ${JWT_SECRET:-}
+      JWT_SECRET: ${JWT_SECRET:?Falta JWT_SECRET (cargala en Coolify)}
       # Sitios que pueden usar la API desde el navegador, separados por coma
       CORS_ORIGINS: ${CORS_ORIGINS:-https://helpdesk.helpcopies.com}
       JWT_EXPIRES_IN: ${JWT_EXPIRES_IN:-7d}
