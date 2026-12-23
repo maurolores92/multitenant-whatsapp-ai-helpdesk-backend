@@ -5,7 +5,7 @@ import { AuditService } from '../audit/audit.service';
 import { ConversationEventsPublisher } from '../notifications/conversation-events.publisher';
 
 /**
- * Deriva un chat a una persona en módulos sin tickets (ej. Contadores):
+ * Deriva un chat a una persona en módulos sin tickets (ej. General):
  * pasa la conversación a "espera de operador" y avisa a los usuarios del módulo.
  */
 @Injectable()

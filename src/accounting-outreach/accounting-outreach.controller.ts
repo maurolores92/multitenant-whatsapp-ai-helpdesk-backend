@@ -32,6 +32,15 @@ export class AccountingOutreachController {
     return this.configService.getConfig(tenantId, agentId);
   }
 
+  /** Plantillas aprobadas en Meta para elegir el mensaje inicial y las insistencias. */
+  @Get('templates')
+  listTemplates(
+    @CurrentTenant() tenantId: string,
+    @Param('agentId') agentId: string,
+  ) {
+    return this.configService.listTemplates(tenantId, agentId);
+  }
+
   @Put()
   updateConfig(
     @CurrentTenant() tenantId: string,

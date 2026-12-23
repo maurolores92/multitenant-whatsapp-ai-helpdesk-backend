@@ -21,16 +21,17 @@ describe('AiTrainingPermissionGuard', () => {
     };
     return new AiTrainingPermissionGuard(prisma as unknown as PrismaService);
   };
-  const accountingTrainer = {
+  const technicalTrainer = {
     role: 'OPERATOR',
-    permissions: [PERMISSIONS.MANAGE_ACCOUNTING_AI],
+    permissions: [PERMISSIONS.MANAGE_TECHNICAL_AI],
   };
+  const superAdmin = { role: 'SUPER_ADMIN', permissions: [] };
 
-  it('debe permitir entrenar IA Contadores con el permiso de Contadores', async () => {
+  it('debe permitir entrenar la IA Técnica con su permiso', async () => {
     const guard = buildGuard();
     const request = {
-      user: accountingTrainer,
-      query: { area: AgentArea.ACCOUNTING },
+      user: technicalTrainer,
+      query: { area: AgentArea.TECHNICAL_SERVICE },
     };
 
     const result = await guard.canActivate(contextFor(request));
@@ -38,11 +39,23 @@ describe('AiTrainingPermissionGuard', () => {
     expect(result).toBe(true);
   });
 
-  it('no debe permitir tocar la IA Técnica con el permiso de Contadores', async () => {
+  it('no debe permitir entrenar la IA Técnica sin su permiso', async () => {
     const guard = buildGuard();
     const request = {
-      user: accountingTrainer,
+      user: { role: 'OPERATOR', permissions: [PERMISSIONS.READ_CHATS] },
       query: { area: AgentArea.TECHNICAL_SERVICE },
+    };
+
+    const act = guard.canActivate(contextFor(request));
+
+    await expect(act).rejects.toThrow('MANAGE_TECHNICAL_AI');
+  });
+
+  it('debe rechazar el entrenamiento de Contadores aunque sea Superadmin', async () => {
+    const guard = buildGuard();
+    const request = {
+      user: superAdmin,
+      query: { area: AgentArea.ACCOUNTING },
     };
 
     const act = guard.canActivate(contextFor(request));
@@ -50,12 +63,21 @@ describe('AiTrainingPermissionGuard', () => {
     await expect(act).rejects.toThrow(ForbiddenException);
   });
 
-  it('debe usar el módulo dueño de la regla al editarla por id', async () => {
-    const guard = buildGuard(AgentArea.TECHNICAL_SERVICE);
-    const request = { user: accountingTrainer, params: { ruleId: 'rule-1' } };
+  it('debe rechazar editar por id una regla que pertenece a Contadores', async () => {
+    const guard = buildGuard(AgentArea.ACCOUNTING);
+    const request = { user: technicalTrainer, params: { ruleId: 'rule-1' } };
 
     const act = guard.canActivate(contextFor(request));
 
-    await expect(act).rejects.toThrow('MANAGE_TECHNICAL_AI');
+    await expect(act).rejects.toThrow('no usa IA');
+  });
+
+  it('debe dejar pasar a Superadmin en módulos con IA', async () => {
+    const guard = buildGuard(AgentArea.TECHNICAL_SERVICE);
+    const request = { user: superAdmin, params: { ruleId: 'rule-1' } };
+
+    const result = await guard.canActivate(contextFor(request));
+
+    expect(result).toBe(true);
   });
 });

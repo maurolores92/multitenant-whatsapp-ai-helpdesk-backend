@@ -396,7 +396,7 @@ export class AiSupportService implements OnModuleDestroy {
   }
 
   /**
-   * IA de módulos sin herramientas técnicas (ej. Contadores): responde solo con su entrenamiento,
+   * IA de módulos sin herramientas técnicas (ej. General): responde solo con su entrenamiento,
    * sin buscar clientes ni equipos ni crear tickets. Sin Gemini disponible, deriva a una persona.
    */
   private async runModuleAiReply(params: {

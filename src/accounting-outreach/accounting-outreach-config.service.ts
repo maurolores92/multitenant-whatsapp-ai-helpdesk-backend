@@ -6,6 +6,8 @@ import {
 import { AgentArea, Prisma } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { AuditService } from '../audit/audit.service';
+import { MetaCloudApiService } from '../whatsapp/providers/meta-cloud-api.service';
+import { toOutreachTemplateOptions } from './meta-template.mapper';
 import {
   MAX_OUTREACH_MESSAGES,
   OutreachMessages,
@@ -74,7 +76,18 @@ export class AccountingOutreachConfigService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly auditService: AuditService,
+    private readonly metaCloudApi: MetaCloudApiService,
   ) {}
+
+  /** Plantillas aprobadas en la cuenta de WhatsApp Business de la línea de Contadores, para elegir cuál enviar. */
+  async listTemplates(tenantId: string, agentId: string) {
+    await this.findAccountingAgent(tenantId, agentId);
+    const templates = await this.metaCloudApi.listMessageTemplates({
+      tenantId,
+      agentId,
+    });
+    return toOutreachTemplateOptions(templates);
+  }
 
   async getConfig(tenantId: string, agentId: string) {
     await this.findAccountingAgent(tenantId, agentId);

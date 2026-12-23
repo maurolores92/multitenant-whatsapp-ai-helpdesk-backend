@@ -15,18 +15,15 @@ import {
   TrainingRequestScope,
 } from './training-area.resolver';
 
-const TRAINING_PERMISSION_BY_AREA: Partial<Record<AgentArea, PermissionCode>> =
-  {
-    [AgentArea.ACCOUNTING]: PERMISSIONS.MANAGE_ACCOUNTING_AI,
-  };
+/** Módulos sin IA: Contadores solo envía plantillas de Meta y una respuesta automática fija. */
+const AREAS_WITHOUT_AI: readonly AgentArea[] = [AgentArea.ACCOUNTING];
 
-/** Permiso necesario para entrenar la IA de un módulo (Soporte Técnico y registros previos: IA Técnica). */
-export const trainingPermissionFor = (area: AgentArea): PermissionCode =>
-  TRAINING_PERMISSION_BY_AREA[area] ?? PERMISSIONS.MANAGE_TECHNICAL_AI;
+/** Permiso para entrenar la IA de los módulos que la usan (Soporte Técnico, General y registros previos). */
+const TRAINING_PERMISSION: PermissionCode = PERMISSIONS.MANAGE_TECHNICAL_AI;
 
 /**
- * Exige el permiso de entrenamiento del módulo al que apunta la petición:
- * "IA Contadores" no habilita la IA Técnica ni al revés.
+ * Exige el permiso de entrenamiento de IA según el módulo al que apunta la petición.
+ * Los módulos sin IA (Contadores) no tienen entrenamiento: se rechaza para todos, incluso Superadmin.
  */
 @Injectable()
 export class AiTrainingPermissionGuard implements CanActivate {
@@ -40,13 +37,18 @@ export class AiTrainingPermissionGuard implements CanActivate {
     >();
     const user = request.user;
     if (!user) throw new ForbiddenException('Usuario no autenticado');
-    if (user.role === Role.SUPER_ADMIN) return true;
 
     const area = await resolveTrainingArea(this.prisma, request);
-    const required = trainingPermissionFor(area);
-    if (!(user.permissions ?? []).includes(required)) {
+    if (AREAS_WITHOUT_AI.includes(area)) {
       throw new ForbiddenException(
-        `Permiso denegado. Se requiere: [${required}]`,
+        'El módulo Contadores no usa IA: se configura desde Envíos programados',
+      );
+    }
+    if (user.role === Role.SUPER_ADMIN) return true;
+
+    if (!(user.permissions ?? []).includes(TRAINING_PERMISSION)) {
+      throw new ForbiddenException(
+        `Permiso denegado. Se requiere: [${TRAINING_PERMISSION}]`,
       );
     }
     return true;

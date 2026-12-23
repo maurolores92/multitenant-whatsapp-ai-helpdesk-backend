@@ -2,6 +2,7 @@ import { BadRequestException } from '@nestjs/common';
 import { AgentArea } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { AuditService } from '../audit/audit.service';
+import { MetaCloudApiService } from '../whatsapp/providers/meta-cloud-api.service';
 import { AccountingOutreachConfigService } from './accounting-outreach-config.service';
 import { UpdateOutreachConfigDto } from './dto/update-outreach-config.dto';
 
@@ -37,11 +38,13 @@ describe('AccountingOutreachConfigService', () => {
         upsert: jest.fn().mockResolvedValue({ id: 'cfg-1' }),
       },
     };
+    const metaCloudApi = { listMessageTemplates: jest.fn() };
     const service = new AccountingOutreachConfigService(
       prisma as unknown as PrismaService,
       { log: jest.fn() } as unknown as AuditService,
+      metaCloudApi as unknown as MetaCloudApiService,
     );
-    return { prisma, service };
+    return { prisma, service, metaCloudApi };
   };
 
   it('debe guardar la configuración completa del módulo Contadores', async () => {
@@ -141,5 +144,40 @@ describe('AccountingOutreachConfigService', () => {
     const act = service.updateConfig('tenant-1', 'agent-1', DTO);
 
     await expect(act).rejects.toThrow(BadRequestException);
+  });
+
+  it('debe listar solo las plantillas aprobadas de la línea de Contadores', async () => {
+    const { service, metaCloudApi } = build(AgentArea.ACCOUNTING);
+    metaCloudApi.listMessageTemplates.mockResolvedValue([
+      {
+        name: 'aviso',
+        language: 'es_AR',
+        status: 'APPROVED',
+        components: [{ type: 'BODY', text: 'Hola {{1}}' }],
+      },
+      {
+        name: 'borrador',
+        language: 'es_AR',
+        status: 'PENDING',
+        components: [],
+      },
+    ]);
+
+    const result = await service.listTemplates('tenant-1', 'agent-1');
+
+    expect(metaCloudApi.listMessageTemplates).toHaveBeenCalledWith({
+      tenantId: 'tenant-1',
+      agentId: 'agent-1',
+    });
+    expect(result.map((t) => t.name)).toEqual(['aviso']);
+  });
+
+  it('no debe consultar a Meta para un módulo que no es Contadores', async () => {
+    const { service, metaCloudApi } = build(AgentArea.TECHNICAL_SERVICE);
+
+    const act = service.listTemplates('tenant-1', 'agent-1');
+
+    await expect(act).rejects.toThrow(BadRequestException);
+    expect(metaCloudApi.listMessageTemplates).not.toHaveBeenCalled();
   });
 });

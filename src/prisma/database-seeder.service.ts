@@ -5,6 +5,7 @@ import { PrismaService } from './prisma.service';
 import { Role } from '@prisma/client';
 import {
   PERMISSION_DEFINITIONS,
+  RETIRED_PERMISSION_CODES,
   ROLE_DEFAULT_PERMISSIONS,
 } from '../auth/constants/permissions.constant';
 import { DEFAULT_GEMINI_MODEL } from '../ai/ai-prompt.helper';
@@ -21,16 +22,22 @@ export class DatabaseSeederService implements OnApplicationBootstrap {
    * Se ejecuta automáticamente al arrancar el backend de NestJS
    */
   async onApplicationBootstrap() {
-    this.logger.log('--- Verificando estado de la Base de Datos y Seeder Inicial ---');
+    this.logger.log(
+      '--- Verificando estado de la Base de Datos y Seeder Inicial ---',
+    );
     try {
       await this.seedPermissionsAndRoles();
       await this.seedDefaultTenantAndUsers();
       const migratedUsers = await migrateLegacyOperatorRoles(this.prisma);
       if (migratedUsers > 0) {
-        this.logger.log(`✔ ${migratedUsers} usuario(s) migrados a Operador de Soporte Técnico.`);
+        this.logger.log(
+          `✔ ${migratedUsers} usuario(s) migrados a Operador de Soporte Técnico.`,
+        );
       }
       await this.seedSampleCustomerAndEquipments();
-      this.logger.log('✔ Base de datos inicializada y verificada correctamente.');
+      this.logger.log(
+        '✔ Base de datos inicializada y verificada correctamente.',
+      );
     } catch (error) {
       this.logger.error(
         `Error al ejecutar el seeder automático en el arranque: ${error.message}`,
@@ -43,6 +50,16 @@ export class DatabaseSeederService implements OnApplicationBootstrap {
    * 1. Permisos Canónicos y Roles (RBAC)
    */
   async seedPermissionsAndRoles() {
+    // Permisos dados de baja: borrarlos quita también sus asignaciones a roles y usuarios (onDelete: Cascade)
+    const retired = await this.prisma.permission.deleteMany({
+      where: { code: { in: [...RETIRED_PERMISSION_CODES] } },
+    });
+    if (retired.count > 0) {
+      this.logger.log(
+        `✔ ${retired.count} permiso(s) dados de baja eliminados.`,
+      );
+    }
+
     for (const perm of PERMISSION_DEFINITIONS) {
       await this.prisma.permission.upsert({
         where: { code: perm.code },
@@ -101,7 +118,9 @@ export class DatabaseSeederService implements OnApplicationBootstrap {
   async seedDefaultTenantAndUsers() {
     // Sin SEED_ADMIN_PASSWORD, o en producción, no se crean usuarios base
     const basePassword = readBaseUsersPassword();
-    const baseHashedPassword = basePassword ? await bcrypt.hash(basePassword, 10) : null;
+    const baseHashedPassword = basePassword
+      ? await bcrypt.hash(basePassword, 10)
+      : null;
 
     // Recuperar cualquier usuario global (sin compañía) cuyo rol haya quedado degradado por error
     await this.prisma.user.updateMany({
@@ -130,7 +149,9 @@ export class DatabaseSeederService implements OnApplicationBootstrap {
           tenantId: null,
         },
       });
-      this.logger.log(`✔ Usuario Superadmin creado: ${superAdmin.email} (Rol: SUPER_ADMIN)`);
+      this.logger.log(
+        `✔ Usuario Superadmin creado: ${superAdmin.email} (Rol: SUPER_ADMIN)`,
+      );
     } else if (!superAdmin) {
       this.logger.warn(
         'No hay ningún Superadmin. Para crearlo en desarrollo, define SEED_ADMIN_PASSWORD; en producción no se crea.',
@@ -160,7 +181,9 @@ export class DatabaseSeederService implements OnApplicationBootstrap {
             isActive: true,
           },
         });
-        this.logger.log(`✔ Empresa actualizada a: ${tenant.name} (${tenant.slug})`);
+        this.logger.log(
+          `✔ Empresa actualizada a: ${tenant.name} (${tenant.slug})`,
+        );
       } else {
         tenant = await this.prisma.tenant.create({
           data: {
@@ -216,7 +239,9 @@ export class DatabaseSeederService implements OnApplicationBootstrap {
             role: Role.ADMIN,
           },
         });
-        this.logger.log(`✔ Usuario Admin de Compañía creado: ${companyAdmin.email}`);
+        this.logger.log(
+          `✔ Usuario Admin de Compañía creado: ${companyAdmin.email}`,
+        );
       }
     }
 
@@ -233,7 +258,10 @@ export class DatabaseSeederService implements OnApplicationBootstrap {
     });
 
     // Asegurar agente principal de Servicio Técnico y migrar datos históricos
-    const technicalAgent = await ensureDefaultTechnicalAgent(this.prisma, tenant.id);
+    const technicalAgent = await ensureDefaultTechnicalAgent(
+      this.prisma,
+      tenant.id,
+    );
     if (technicalAgent) {
       await this.prisma.whatsAppAgent.updateMany({
         where: {
@@ -245,10 +273,14 @@ export class DatabaseSeederService implements OnApplicationBootstrap {
           geminiModel: DEFAULT_GEMINI_MODEL,
         },
       });
-      this.logger.log(`✔ Agente principal verificado: ${technicalAgent.name} (${technicalAgent.code})`);
+      this.logger.log(
+        `✔ Agente principal verificado: ${technicalAgent.name} (${technicalAgent.code})`,
+      );
     }
 
-    this.logger.log('✔ Usuarios base (Superadmin y Admin de compañía) verificados.');
+    this.logger.log(
+      '✔ Usuarios base (Superadmin y Admin de compañía) verificados.',
+    );
   }
 
   /**
@@ -295,7 +327,8 @@ export class DatabaseSeederService implements OnApplicationBootstrap {
             brand: 'Sonix Med',
             model: 'ECO-3000',
             serialNumber: 'ECO-9923',
-            notes: 'Equipo de diagnóstico ultrasónico de alta resolución. Último service en septiembre.',
+            notes:
+              'Equipo de diagnóstico ultrasónico de alta resolución. Último service en septiembre.',
           },
           {
             tenantId: tenant.id,
@@ -308,7 +341,9 @@ export class DatabaseSeederService implements OnApplicationBootstrap {
           },
         ],
       });
-      this.logger.log('✔ Equipos técnicos registrados para el cliente de prueba.');
+      this.logger.log(
+        '✔ Equipos técnicos registrados para el cliente de prueba.',
+      );
     }
   }
 }

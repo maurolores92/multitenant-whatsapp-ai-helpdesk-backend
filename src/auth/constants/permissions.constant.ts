@@ -12,7 +12,6 @@ export const PERMISSIONS = {
   // Módulo Contadores
   ACCESS_ACCOUNTING_CHATS: 'ACCESS_ACCOUNTING_CHATS',
   MANAGE_ACCOUNTING_CLIENTS: 'MANAGE_ACCOUNTING_CLIENTS',
-  MANAGE_ACCOUNTING_AI: 'MANAGE_ACCOUNTING_AI',
   MANAGE_ACCOUNTING_WHATSAPP: 'MANAGE_ACCOUNTING_WHATSAPP',
   MANAGE_ACCOUNTING_OUTREACH: 'MANAGE_ACCOUNTING_OUTREACH',
 
@@ -91,13 +90,6 @@ export const PERMISSION_DEFINITIONS = [
     name: 'Clientes Contadores',
     description:
       'Permite ver, importar, editar y desactivar los Clientes Contadores',
-    category: 'accounting',
-  },
-  {
-    code: PERMISSIONS.MANAGE_ACCOUNTING_AI,
-    name: 'Agentes IA (Contadores)',
-    description:
-      'Permite editar prompts, reglas, base de conocimiento y simular el agente de Contadores',
     category: 'accounting',
   },
   {
@@ -199,7 +191,6 @@ export const TECHNICAL_SERVICE_BUNDLE: PermissionCode[] = [
 export const ACCOUNTING_BUNDLE: PermissionCode[] = [
   PERMISSIONS.ACCESS_ACCOUNTING_CHATS,
   PERMISSIONS.MANAGE_ACCOUNTING_CLIENTS,
-  PERMISSIONS.MANAGE_ACCOUNTING_AI,
   PERMISSIONS.MANAGE_ACCOUNTING_WHATSAPP,
   PERMISSIONS.MANAGE_ACCOUNTING_OUTREACH,
 ];
@@ -207,7 +198,14 @@ export const ACCOUNTING_BUNDLE: PermissionCode[] = [
 /** Permisos que habilitan configurar y entrenar la IA de algún módulo. */
 export const AI_TRAINING_PERMISSIONS: PermissionCode[] = [
   PERMISSIONS.MANAGE_TECHNICAL_AI,
-  PERMISSIONS.MANAGE_ACCOUNTING_AI,
+];
+
+/**
+ * Permisos dados de baja: el seeder los borra de la base al arrancar (y con ellos sus asignaciones).
+ * MANAGE_ACCOUNTING_AI: Contadores no conversa con IA (solo plantillas y respuesta automática).
+ */
+export const RETIRED_PERMISSION_CODES: readonly string[] = [
+  'MANAGE_ACCOUNTING_AI',
 ];
 
 /** Permisos de configuración avanzada de módulos (desactivados por defecto para operadores nuevos). */
