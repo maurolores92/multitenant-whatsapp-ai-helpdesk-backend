@@ -56,6 +56,7 @@ describe('AccountingReplyService', () => {
       name: 'Faberi',
       hasReplied: false,
       cycleMonth: '2026-12',
+      lastOutreachLevel: 0,
     });
 
     await service.handleReply(params);
@@ -185,6 +186,7 @@ describe('AccountingReplyService', () => {
       name: 'Faberi',
       hasReplied: false,
       cycleMonth: '2026-12',
+      lastOutreachLevel: 0,
     });
 
     await service.handleReply({ ...params, text: 'alta' });
@@ -193,6 +195,23 @@ describe('AccountingReplyService', () => {
     expect(meta.sendTextMessage).toHaveBeenCalledWith(
       expect.objectContaining({ text: 'Gracias Faberi' }),
     );
+  });
+
+  it('no debe enviar la respuesta automática si este mes no se le envió ningún mensaje', async () => {
+    const { prisma, meta, service } = build({
+      id: 'c-1',
+      name: 'Faberi',
+      hasReplied: false,
+      cycleMonth: '2026-12',
+      lastOutreachLevel: null,
+    });
+
+    await service.handleReply(params);
+
+    expect(prisma.accountingClient.update.mock.calls[0]).toMatchObject([
+      { where: { id: 'c-1' }, data: { hasReplied: true } },
+    ]);
+    expect(meta.sendTextMessage).not.toHaveBeenCalled();
   });
 
   it('debe ignorar a contactos que no están en el listado de Contadores', async () => {

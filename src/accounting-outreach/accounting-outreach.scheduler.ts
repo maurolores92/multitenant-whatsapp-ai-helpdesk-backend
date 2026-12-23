@@ -11,11 +11,11 @@ import {
 } from './outreach-messages';
 import { AccountingOutreachSenderService } from './accounting-outreach-sender.service';
 
-/** Tope de envíos por módulo en cada ejecución (cada 5 minutos) para no saturar la línea. */
+/** Tope de envíos por módulo en cada ejecución (cada minuto) para no saturar la línea. */
 export const MAX_SENDS_PER_RUN = 40;
 
 /**
- * Envíos programados de Contadores. Cada 5 minutos (hora argentina):
+ * Envíos programados de Contadores. Cada minuto (hora argentina), así se respetan horarios cercanos entre sí:
  * 1. Al cambiar de mes reinicia "Respondió" y "Sin respuesta" de todos los clientes (sin historial).
  * 2. Para cada módulo con envíos activos (cada uno aislado: si uno falla, siguen los demás), en cada horario de los días de campaña manda a quien no
  *    respondió su mensaje siguiente: inicial, insistencia nivel 1 e insistencia nivel 2 (máximo 3).
@@ -30,7 +30,7 @@ export class AccountingOutreachScheduler {
     private readonly sender: AccountingOutreachSenderService,
   ) {}
 
-  @Cron('*/5 * * * *', { name: 'accounting-outreach' })
+  @Cron('* * * * *', { name: 'accounting-outreach' })
   async handleTick() {
     if (this.isRunning) return;
     this.isRunning = true;

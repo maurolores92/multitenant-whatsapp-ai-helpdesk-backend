@@ -31,9 +31,10 @@ interface ReplyParams {
 /**
  * Respuestas de clientes en la línea de Contadores. No hay conversación con IA:
  * - BAJA / ALTA (solo esa palabra) dan de baja o de alta al cliente y se le confirma.
- * - La primera respuesta del mes marca "Respondió", corta los envíos programados y recibe la respuesta
- *   automática (ej. "Muchas gracias por responder."), salvo que esté dado de baja;
- *   las siguientes solo se registran.
+ * - La primera respuesta del mes marca "Respondió" y corta los envíos programados. Recibe la respuesta
+ *   automática (ej. "Muchas gracias por responder.") solo si este mes ya se le envió algún mensaje
+ *   programado y no está dado de baja: si escribe sin que le hayamos escrito, no se le contesta.
+ *   Las respuestas siguientes solo se registran.
  */
 @Injectable()
 export class AccountingReplyService {
@@ -62,6 +63,9 @@ export class AccountingReplyService {
     const monthKey = readArgentinaClock(now).monthKey;
     const isFirstReplyThisCycle =
       !client.hasReplied || client.cycleMonth !== monthKey;
+    // Solo se agradece una respuesta a un mensaje programado de este mes
+    const receivedOutreachThisCycle =
+      client.cycleMonth === monthKey && client.lastOutreachLevel !== null;
 
     await this.prisma.accountingClient.update({
       where: { id: client.id },
@@ -78,7 +82,12 @@ export class AccountingReplyService {
         }),
       },
     });
-    if (!isFirstReplyThisCycle || client.optedOutAt) return;
+    if (
+      !isFirstReplyThisCycle ||
+      client.optedOutAt ||
+      !receivedOutreachThisCycle
+    )
+      return;
 
     const config = await this.prisma.accountingOutreachConfig.findUnique({
       where: { agentId },
