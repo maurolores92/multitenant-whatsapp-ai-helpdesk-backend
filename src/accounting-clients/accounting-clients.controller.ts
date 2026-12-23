@@ -99,6 +99,16 @@ export class AccountingClientsController {
     return this.accountingClientsService.setStatus(tenantId, id, dto, userId);
   }
 
+  /** Vuelve "Respondió" a No: el cliente recibe de nuevo los mensajes programados del mes, desde el inicial. */
+  @Patch(':id/reset-reply')
+  resetReply(
+    @CurrentTenant() tenantId: string,
+    @CurrentUser('id') userId: string,
+    @Param('id') id: string,
+  ) {
+    return this.accountingClientsService.resetReply(tenantId, id, userId);
+  }
+
   /** Baja o alta cargada por un operador (el cliente lo pidió por otro medio). */
   @Patch(':id/opt-out')
   setOptOut(

@@ -142,6 +142,34 @@ export class AccountingClientsService {
     return client;
   }
 
+  /**
+   * Vuelve "Respondió" a No para que el cliente reciba de nuevo los mensajes programados del mes:
+   * el seguimiento se reinicia desde el mensaje inicial (en el próximo horario de la campaña).
+   * Se conserva la fecha de su última respuesta como historial.
+   */
+  async resetReply(tenantId: string, id: string, userId?: string) {
+    await this.findOwned(tenantId, id);
+    const client = await this.prisma.accountingClient.update({
+      where: { id },
+      data: {
+        hasReplied: false,
+        unansweredCount: 0,
+        lastOutreachLevel: null,
+        repliedAtLevel: null,
+        replyOrigin: null,
+      },
+    });
+
+    await this.auditService.log({
+      tenantId,
+      userId,
+      action: 'ACCOUNTING_CLIENT_REPLY_RESET',
+      entity: AUDIT_ENTITY,
+      entityId: id,
+    });
+    return client;
+  }
+
   async remove(tenantId: string, id: string, userId?: string) {
     const existing = await this.findOwned(tenantId, id);
     await this.prisma.accountingClient.delete({ where: { id } });

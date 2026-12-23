@@ -117,4 +117,37 @@ describe('AccountingClientsService', () => {
       expect(prisma.accountingClient.delete).not.toHaveBeenCalled();
     });
   });
+
+  describe('resetReply', () => {
+    it('debe volver Respondió a No y reiniciar el seguimiento del mes desde el inicial', async () => {
+      const { prisma, audit, service } = buildService();
+      prisma.accountingClient.findFirst.mockResolvedValue({ id: 'c-1' });
+
+      await service.resetReply('tenant-1', 'c-1', 'user-1');
+
+      expect(prisma.accountingClient.update).toHaveBeenCalledWith({
+        where: { id: 'c-1' },
+        data: {
+          hasReplied: false,
+          unansweredCount: 0,
+          lastOutreachLevel: null,
+          repliedAtLevel: null,
+          replyOrigin: null,
+        },
+      });
+      expect(audit.log).toHaveBeenCalledWith(
+        expect.objectContaining({ action: 'ACCOUNTING_CLIENT_REPLY_RESET' }),
+      );
+    });
+
+    it('no debe tocar clientes de otra compañía', async () => {
+      const { prisma, service } = buildService();
+      prisma.accountingClient.findFirst.mockResolvedValue(null);
+
+      const act = service.resetReply('tenant-1', 'c-otro', 'user-1');
+
+      await expect(act).rejects.toThrow(NotFoundException);
+      expect(prisma.accountingClient.update).not.toHaveBeenCalled();
+    });
+  });
 });
