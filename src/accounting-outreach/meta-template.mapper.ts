@@ -24,6 +24,9 @@ const MEDIA_HEADER_FORMATS = new Set([
   'LOCATION',
 ]);
 
+/** Partes de plantilla que se envían sin datos extra; cualquier otra (carrusel, oferta, etc.) no se admite. */
+const SIMPLE_COMPONENT_TYPES = new Set(['HEADER', 'BODY', 'FOOTER', 'BUTTONS']);
+
 const hasVariable = (text?: string) => /\{\{[^}]+\}\}/.test(text ?? '');
 
 /** Variables del texto sin repetir: "{{1}} y {{1}}" → ["1"]. */
@@ -38,6 +41,8 @@ const findUnsupportedReason = (template: MetaMessageTemplate, body: string) => {
   const buttons = components.find((c) => c.type === 'BUTTONS')?.buttons ?? [];
   const variables = variablesOf(body);
 
+  if (components.some((c) => !SIMPLE_COMPONENT_TYPES.has(c.type)))
+    return 'Es un carrusel u otro formato especial que pide datos al enviar';
   if (header && MEDIA_HEADER_FORMATS.has(header.format ?? ''))
     return 'El encabezado lleva imagen, video, documento o ubicación';
   if (header && hasVariable(header.text))

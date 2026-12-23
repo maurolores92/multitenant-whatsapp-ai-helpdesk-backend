@@ -93,6 +93,11 @@ describe('toOutreachTemplateOption', () => {
       'URL variable',
     ],
     [
+      'carrusel',
+      [{ type: 'BODY', text: 'Mirá nuestros productos' }, { type: 'CAROUSEL' }],
+      'carrusel',
+    ],
+    [
       'botón de código',
       [
         { type: 'BODY', text: 'Hola' },
