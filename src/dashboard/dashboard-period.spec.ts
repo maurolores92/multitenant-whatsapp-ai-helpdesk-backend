@@ -52,4 +52,37 @@ describe('resolveDashboardRange', () => {
     ).toBeNull();
     expect(resolveDashboardRange({ period: 'custom' }, NOW)).toBeNull();
   });
+
+  it('"Mes calendario" es un mes completo contra el anterior completo', () => {
+    const range = resolveDashboardRange(
+      { period: 'calendar_month', month: '2026-10' },
+      NOW,
+    );
+
+    expect(range).toEqual({
+      period: 'calendar_month',
+      from: ar(10, 1),
+      to: ar(11, 1),
+      previousFrom: ar(9, 1),
+      previousTo: ar(10, 1),
+    });
+  });
+
+  it('el mes calendario en curso se mide como "Este mes" y un mes futuro no es válido', () => {
+    const current = resolveDashboardRange(
+      { period: 'calendar_month', month: '2026-12' },
+      NOW,
+    );
+
+    expect(current?.period).toBe('calendar_month');
+    expect(current?.to).toEqual(NOW);
+    expect(current?.previousTo).toEqual(ar(11, 24, 15));
+    expect(
+      resolveDashboardRange(
+        { period: 'calendar_month', month: '2027-01' },
+        NOW,
+      ),
+    ).toBeNull();
+    expect(resolveDashboardRange({ period: 'calendar_month' }, NOW)).toBeNull();
+  });
 });

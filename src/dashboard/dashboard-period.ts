@@ -32,6 +32,7 @@ export const DASHBOARD_PERIODS = [
   'last_month',
   'last_30_days',
   'custom',
+  'calendar_month',
 ] as const;
 export type DashboardPeriodKey = (typeof DASHBOARD_PERIODS)[number];
 
@@ -49,7 +50,7 @@ export interface DashboardRange {
 /** Rango personalizado máximo: un año. */
 export const MAX_CUSTOM_RANGE_DAYS = 366;
 
-const shiftMonthKey = (monthKey: string, delta: number): string => {
+export const shiftMonthKey = (monthKey: string, delta: number): string => {
   const [year, month] = monthKey.split('-').map(Number);
   const shifted = new Date(Date.UTC(year, month - 1 + delta, 1));
   return `${shifted.getUTCFullYear()}-${String(shifted.getUTCMonth() + 1).padStart(2, '0')}`;
@@ -80,10 +81,16 @@ const withPreviousOfSameLength = (
 /**
  * Rango del dashboard en hora argentina. "Este mes" se compara con los mismos días del mes anterior
  * (1 al 24 contra 1 al 24), para que la comparación sea justa a mitad de mes.
- * Devuelve null si el rango personalizado no es válido.
+ * "calendar_month" (con month = aaaa-mm) es un mes completo contra el anterior, para el informe mensual.
+ * Devuelve null si el rango personalizado o el mes no son válidos (ej. un mes futuro).
  */
 export const resolveDashboardRange = (
-  query: { period?: DashboardPeriodKey; from?: string; to?: string },
+  query: {
+    period?: DashboardPeriodKey;
+    from?: string;
+    to?: string;
+    month?: string;
+  },
   now: Date,
 ): DashboardRange | null => {
   const period = query.period ?? 'month';
@@ -125,6 +132,26 @@ export const resolveDashboardRange = (
         new Date(now.getTime() - 30 * DAY_MS),
         now,
       );
+    case 'calendar_month': {
+      // Un mes completo contra el anterior completo (informe mensual). El mes en curso se trata como "Este mes".
+      if (!query.month || query.month > monthKey) return null;
+      if (query.month === monthKey)
+        return {
+          ...(resolveDashboardRange(
+            { period: 'month' },
+            now,
+          ) as DashboardRange),
+          period,
+        };
+      const from = argentinaInstant(query.month, 1, 0);
+      return {
+        period,
+        from,
+        to: argentinaInstant(shiftMonthKey(query.month, 1), 1, 0),
+        previousFrom: argentinaInstant(shiftMonthKey(query.month, -1), 1, 0),
+        previousTo: from,
+      };
+    }
     case 'custom': {
       if (!query.from || !query.to) return null;
       const from = argentinaDayStart(query.from);

@@ -6,6 +6,7 @@ import { AiImpactService } from './impact/ai-impact.service';
 import { AiSavingsSettingsService } from './impact/ai-savings-settings.service';
 import { TechnicalPerformanceService } from './technical/technical-performance.service';
 import { AccountingPagesService } from './accounting/accounting-pages.service';
+import { AccountingReportService } from './accounting/accounting-report.service';
 
 /** Dashboards de solo lectura, uno por módulo: impacto de la IA, rendimiento y páginas impresas. */
 @Module({
@@ -17,6 +18,7 @@ import { AccountingPagesService } from './accounting/accounting-pages.service';
     AiSavingsSettingsService,
     TechnicalPerformanceService,
     AccountingPagesService,
+    AccountingReportService,
   ],
 })
 export class DashboardModule {}

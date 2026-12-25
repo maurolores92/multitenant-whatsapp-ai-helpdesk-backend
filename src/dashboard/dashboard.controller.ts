@@ -24,6 +24,8 @@ import { AiImpactService } from './impact/ai-impact.service';
 import { AiSavingsSettingsService } from './impact/ai-savings-settings.service';
 import { TechnicalPerformanceService } from './technical/technical-performance.service';
 import { AccountingPagesService } from './accounting/accounting-pages.service';
+import { AccountingReportService } from './accounting/accounting-report.service';
+import { AccountingReportQueryDto } from './accounting/dto/accounting-report-query.dto';
 
 /** Período pedido, o error si el rango personalizado no es válido. */
 const requireRange = (query: DashboardPeriodQueryDto, now: Date) => {
@@ -50,6 +52,7 @@ export class DashboardController {
     private readonly savingsSettings: AiSavingsSettingsService,
     private readonly technicalPerformance: TechnicalPerformanceService,
     private readonly accountingPages: AccountingPagesService,
+    private readonly accountingReport: AccountingReportService,
   ) {}
 
   /** Horas (y pesos) ahorrados por la IA en cada módulo del usuario, con el período anterior para comparar. */
@@ -126,6 +129,17 @@ export class DashboardController {
     @CurrentUser() user: DashboardUser,
   ) {
     return this.accountingPages.getPages(tenantId, user);
+  }
+
+  /** Informe mensual de Contadores (aaaa-mm). */
+  @Get('accounting/report')
+  @RequireArea(AgentArea.ACCOUNTING)
+  getAccountingReport(
+    @CurrentTenant() tenantId: string,
+    @CurrentUser() user: DashboardUser,
+    @Query() query: AccountingReportQueryDto,
+  ) {
+    return this.accountingReport.getReport(tenantId, user, query.month);
   }
 
   @Get('accounting')
