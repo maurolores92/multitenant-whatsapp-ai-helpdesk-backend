@@ -26,3 +26,112 @@ export const lastArgentinaDayKeys = (now: Date, days: number): string[] =>
   Array.from({ length: days }, (_, index) =>
     argentinaDayKey(new Date(now.getTime() - (days - 1 - index) * DAY_MS)),
   );
+
+export const DASHBOARD_PERIODS = [
+  'month',
+  'last_month',
+  'last_30_days',
+  'custom',
+] as const;
+export type DashboardPeriodKey = (typeof DASHBOARD_PERIODS)[number];
+
+export interface DashboardRange {
+  period: DashboardPeriodKey;
+  /** Desde (incluido) */
+  from: Date;
+  /** Hasta (excluido) */
+  to: Date;
+  /** Período con el que se compara, de la misma duración y justo antes */
+  previousFrom: Date;
+  previousTo: Date;
+}
+
+/** Rango personalizado máximo: un año. */
+export const MAX_CUSTOM_RANGE_DAYS = 366;
+
+const shiftMonthKey = (monthKey: string, delta: number): string => {
+  const [year, month] = monthKey.split('-').map(Number);
+  const shifted = new Date(Date.UTC(year, month - 1 + delta, 1));
+  return `${shifted.getUTCFullYear()}-${String(shifted.getUTCMonth() + 1).padStart(2, '0')}`;
+};
+
+/** "2026-12-24" -> 00:00 de ese día en Argentina. */
+const argentinaDayStart = (dayKey: string): Date => {
+  const [year, month, day] = dayKey.split('-').map(Number);
+  return new Date(Date.UTC(year, month - 1, day) + ARGENTINA_OFFSET_MS);
+};
+
+/** Mismo largo, justo antes. */
+const withPreviousOfSameLength = (
+  period: DashboardPeriodKey,
+  from: Date,
+  to: Date,
+): DashboardRange => {
+  const length = to.getTime() - from.getTime();
+  return {
+    period,
+    from,
+    to,
+    previousFrom: new Date(from.getTime() - length),
+    previousTo: from,
+  };
+};
+
+/**
+ * Rango del dashboard en hora argentina. "Este mes" se compara con los mismos días del mes anterior
+ * (1 al 24 contra 1 al 24), para que la comparación sea justa a mitad de mes.
+ * Devuelve null si el rango personalizado no es válido.
+ */
+export const resolveDashboardRange = (
+  query: { period?: DashboardPeriodKey; from?: string; to?: string },
+  now: Date,
+): DashboardRange | null => {
+  const period = query.period ?? 'month';
+  const monthKey = readArgentinaClock(now).monthKey;
+  const monthStart = argentinaInstant(monthKey, 1, 0);
+  const previousMonthStart = argentinaInstant(
+    shiftMonthKey(monthKey, -1),
+    1,
+    0,
+  );
+
+  switch (period) {
+    case 'month': {
+      const elapsed = now.getTime() - monthStart.getTime();
+      return {
+        period,
+        from: monthStart,
+        to: now,
+        previousFrom: previousMonthStart,
+        previousTo: new Date(
+          Math.min(
+            previousMonthStart.getTime() + elapsed,
+            monthStart.getTime(),
+          ),
+        ),
+      };
+    }
+    case 'last_month':
+      return {
+        period,
+        from: previousMonthStart,
+        to: monthStart,
+        previousFrom: argentinaInstant(shiftMonthKey(monthKey, -2), 1, 0),
+        previousTo: previousMonthStart,
+      };
+    case 'last_30_days':
+      return withPreviousOfSameLength(
+        period,
+        new Date(now.getTime() - 30 * DAY_MS),
+        now,
+      );
+    case 'custom': {
+      if (!query.from || !query.to) return null;
+      const from = argentinaDayStart(query.from);
+      const to = new Date(argentinaDayStart(query.to).getTime() + DAY_MS);
+      const days = (to.getTime() - from.getTime()) / DAY_MS;
+      if (!(days >= 1 && days <= MAX_CUSTOM_RANGE_DAYS)) return null;
+      return withPreviousOfSameLength(period, from, to);
+    }
+  }
+};

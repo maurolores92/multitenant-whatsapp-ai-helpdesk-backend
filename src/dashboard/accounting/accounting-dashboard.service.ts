@@ -1,5 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import {
+  AccountingCounterStatus,
   AccountingReplyOrigin,
   AgentArea,
   ConversationStatus,
@@ -11,6 +12,11 @@ import { DashboardUser, resolveDashboardAccess } from '../dashboard-access';
 import { startOfArgentinaDay } from '../dashboard-period';
 import { loadModuleLines } from '../module-lines.query';
 import { resolveCampaignStatus } from './campaign-status';
+import { buildCollectionCurve } from './collection-curve';
+import {
+  previousMonthKey,
+  stageWhere,
+} from '../../accounting-clients/accounting-client-stage';
 
 const LIST_SIZE = 10;
 const clientListSelect = {
@@ -21,10 +27,13 @@ const clientListSelect = {
   lastAiMessageAt: true,
   lastReplyAt: true,
   repliedAtLevel: true,
+  counterReceivedAt: true,
 };
 
 /**
- * Dashboard de Contadores. Campaña y clientes exigen "Clientes Contadores";
+ * Dashboard de Contadores: contadores recibidos del mes (no solo respuestas), qué falta revisar,
+ * a quién llamar y el ritmo de recolección contra el mes anterior.
+ * Campaña y clientes exigen "Clientes Contadores";
  * los chats, "Chats de Contadores"; las líneas, ser administrador.
  */
 @Injectable()
@@ -55,21 +64,24 @@ export class AccountingDashboardService {
 
     // Actividad del sistema: solo respuestas recibidas por WhatsApp (no las marcadas en el Excel)
     const viaWhatsApp = { replyOrigin: AccountingReplyOrigin.WHATSAPP };
-    const repliedTodayWhere = {
-      tenantId,
-      ...viaWhatsApp,
-      lastReplyAt: { gte: startOfArgentinaDay(now) },
+    const previousMonth = previousMonthKey(clock.monthKey);
+    const receivedTodayWhere = {
+      ...cycle,
+      counterReceivedAt: { gte: startOfArgentinaDay(now) },
     };
     const [
       config,
       active,
       inactive,
       optedOut,
+      received,
+      toReview,
       byOrigin,
       byLevel,
-      repliedTodayCount,
-      repliedToday,
+      receivedTodayCount,
+      receivedToday,
       toCall,
+      confirmedReadings,
     ] = await Promise.all([
       this.prisma.accountingOutreachConfig.findFirst({
         where: { tenantId, agent: { area: AgentArea.ACCOUNTING } },
@@ -82,6 +94,12 @@ export class AccountingDashboardService {
       this.prisma.accountingClient.count({
         where: { tenantId, optedOutAt: { not: null } },
       }),
+      this.prisma.accountingClient.count({
+        where: { ...cycle, counterReceivedAt: { not: null } },
+      }),
+      this.prisma.accountingClient.count({
+        where: { AND: [{ tenantId }, stageWhere('media', clock.monthKey)] },
+      }),
       this.prisma.accountingClient.groupBy({
         by: ['replyOrigin'],
         where: { ...cycle, hasReplied: true },
@@ -92,18 +110,30 @@ export class AccountingDashboardService {
         where: { ...cycle, hasReplied: true, ...viaWhatsApp },
         _count: { _all: true },
       }),
-      this.prisma.accountingClient.count({ where: repliedTodayWhere }),
+      this.prisma.accountingClient.count({ where: receivedTodayWhere }),
       this.prisma.accountingClient.findMany({
-        where: repliedTodayWhere,
-        orderBy: { lastReplyAt: 'desc' },
+        where: receivedTodayWhere,
+        orderBy: { counterReceivedAt: 'desc' },
         take: LIST_SIZE,
         select: clientListSelect,
       }),
       this.prisma.accountingClient.findMany({
-        where: { ...cycle, hasReplied: false, unansweredCount: { gt: 0 } },
+        where: {
+          ...cycle,
+          counterReceivedAt: null,
+          unansweredCount: { gt: 0 },
+        },
         orderBy: [{ unansweredCount: 'desc' }, { name: 'asc' }],
         take: LIST_SIZE,
         select: clientListSelect,
+      }),
+      this.prisma.accountingCounterReading.findMany({
+        where: {
+          tenantId,
+          status: AccountingCounterStatus.CONFIRMED,
+          cycleMonth: { in: [clock.monthKey, previousMonth] },
+        },
+        select: { clientId: true, cycleMonth: true, createdAt: true },
       }),
     ]);
 
@@ -112,7 +142,6 @@ export class AccountingDashboardService {
     const repliedViaWhatsApp = countOrigin(AccountingReplyOrigin.WHATSAPP);
     const repliedImported =
       countOrigin(AccountingReplyOrigin.IMPORT) + countOrigin(null);
-    const replied = repliedViaWhatsApp + repliedImported;
 
     return {
       status: resolveCampaignStatus(config, clock),
@@ -120,16 +149,24 @@ export class AccountingDashboardService {
         active,
         inactive,
         optedOut,
-        replied,
+        received,
+        toReview,
+        pending: Math.max(active - received, 0),
+        replied: repliedViaWhatsApp + repliedImported,
         repliedViaWhatsApp,
         repliedImported,
-        pending: active - replied,
       },
       repliesByLevel: byLevel
         .map((row) => ({ level: row.repliedAtLevel, count: row._count._all }))
         .sort((a, b) => (a.level ?? -1) - (b.level ?? -1)),
-      repliedTodayCount,
-      repliedToday,
+      collectionCurve: buildCollectionCurve({
+        rows: confirmedReadings,
+        monthKey: clock.monthKey,
+        previousMonthKey: previousMonth,
+        today: clock.day,
+      }),
+      receivedTodayCount,
+      receivedToday,
       toCall,
     };
   }

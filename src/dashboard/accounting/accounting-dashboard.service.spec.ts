@@ -33,6 +33,7 @@ describe('AccountingDashboardService', () => {
     };
     const prisma = {
       accountingClient,
+      accountingCounterReading: empty,
       accountingOutreachConfig: empty,
       conversation: empty,
       whatsAppAgent: empty,
@@ -55,7 +56,7 @@ describe('AccountingDashboardService', () => {
     });
   });
 
-  it('debe contar como respuestas de hoy y por nivel solo las recibidas por WhatsApp', async () => {
+  it('debe contar los niveles de respuesta solo con lo recibido por WhatsApp', async () => {
     const { accountingClient, service } = build();
 
     await service.getSummary('tenant-1', SUPER_ADMIN);
@@ -63,14 +64,45 @@ describe('AccountingDashboardService', () => {
     const levelQuery = accountingClient.groupBy.mock.calls.find(
       ([args]: [{ by: string[] }]) => args.by[0] === 'repliedAtLevel',
     ) as [{ where: object }];
-    const todayQuery = accountingClient.findMany.mock.calls[0] as [
-      { where: object },
-    ];
     expect(levelQuery[0].where).toMatchObject({
       replyOrigin: AccountingReplyOrigin.WHATSAPP,
     });
-    expect(todayQuery[0].where).toMatchObject({
-      replyOrigin: AccountingReplyOrigin.WHATSAPP,
+  });
+
+  it('debe listar para llamar solo a los que todavía no mandaron el contador', async () => {
+    const { accountingClient, service } = build();
+
+    await service.getSummary('tenant-1', SUPER_ADMIN);
+
+    const [, toCallQuery] = accountingClient.findMany.mock.calls as [
+      [{ where: object }],
+      [{ where: object }],
+    ];
+    expect(toCallQuery[0].where).toMatchObject({
+      counterReceivedAt: null,
+      unansweredCount: { gt: 0 },
     });
+  });
+
+  it('debe calcular los pendientes como activos sin contador', async () => {
+    const { accountingClient, service } = build();
+    // active, inactive, optedOut, received, toReview, receivedToday
+    accountingClient.count
+      .mockResolvedValueOnce(60)
+      .mockResolvedValueOnce(3)
+      .mockResolvedValueOnce(1)
+      .mockResolvedValueOnce(45)
+      .mockResolvedValueOnce(4)
+      .mockResolvedValueOnce(2);
+
+    const result = await service.getSummary('tenant-1', SUPER_ADMIN);
+
+    expect(result.campaign?.clients).toMatchObject({
+      active: 60,
+      received: 45,
+      toReview: 4,
+      pending: 15,
+    });
+    expect(result.campaign?.receivedTodayCount).toBe(2);
   });
 });

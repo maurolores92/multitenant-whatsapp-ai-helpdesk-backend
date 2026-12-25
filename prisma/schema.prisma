@@ -173,6 +173,7 @@ model Tenant {
   accountingClients         AccountingClient[]
   accountingCounterReadings AccountingCounterReading[]
   vipContacts               VipContact[]
+  aiSavingsSettings         AiSavingsSettings?
 
   @@map("tenants")
 }
@@ -856,4 +857,22 @@ model ErpMachineSnapshot {
   @@index([tenantId, codClient])
   @@index([tenantId, customerId])
   @@map("erp_machine_snapshots")
+}
+
+/// Cómo se calcula el ahorro de la IA que ve cada empresa en sus dashboards. Solo lo edita el superadmin.
+model AiSavingsSettings {
+  id       String @id @default(uuid())
+  tenantId String @unique
+  tenant   Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  hourlyCost       Int   @default(0) // Costo por hora de un operador, en pesos (0: no se muestra el ahorro en pesos)
+  taskMinutes      Json? // Minutos por tarea que reemplazan a los de fábrica: { "TS_AI_RESOLVED_CHAT": 8, ... }
+  workStartMinutes Int   @default(480) // Inicio del horario laboral (minutos desde medianoche, hora argentina): 08:00
+  workEndMinutes   Int   @default(1080) // Fin del horario laboral: 18:00 (de lunes a viernes)
+
+  updatedByUserId String?
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  @@map("ai_savings_settings")
 }

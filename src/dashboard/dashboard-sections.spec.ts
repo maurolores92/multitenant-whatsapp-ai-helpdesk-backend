@@ -17,6 +17,7 @@ const emptyPrisma = () => {
     whatsAppAgent: model,
     accountingClient: model,
     accountingOutreachConfig: model,
+    accountingCounterReading: model,
   } as unknown as PrismaService;
 };
 

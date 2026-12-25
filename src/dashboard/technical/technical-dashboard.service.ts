@@ -12,8 +12,9 @@ import { buildAgentAreaFilter } from '../../auth/area-access.helper';
 import { PERMISSIONS } from '../../auth/constants/permissions.constant';
 import { DashboardUser, resolveDashboardAccess } from '../dashboard-access';
 import {
+  DashboardRange,
   lastArgentinaDayKeys,
-  startOfArgentinaMonth,
+  resolveDashboardRange,
 } from '../dashboard-period';
 import { loadModuleLines } from '../module-lines.query';
 import { buildConversationSeries } from './conversation-series';
@@ -27,6 +28,13 @@ const URGENT_PRIORITIES: TicketPriority[] = [
   TicketPriority.CRITICAL,
   TicketPriority.HIGH,
 ];
+
+interface Interval {
+  from: Date;
+  to: Date;
+}
+
+const within = ({ from, to }: Interval) => ({ gte: from, lt: to });
 
 /** Conversaciones y tickets de Soporte Técnico (incluye los registros previos sin línea asignada). */
 const buildScope = (tenantId: string) => ({
@@ -42,17 +50,24 @@ const buildScope = (tenantId: string) => ({
 export class TechnicalDashboardService {
   constructor(private readonly prisma: PrismaService) {}
 
-  async getSummary(tenantId: string, user: DashboardUser, now = new Date()) {
+  /** Los totales (resueltos, creados, motivos) son del período elegido; los "en curso", de ahora. */
+  async getSummary(
+    tenantId: string,
+    user: DashboardUser,
+    now = new Date(),
+    range: DashboardRange = resolveDashboardRange({}, now) as DashboardRange,
+  ) {
     const access = resolveDashboardAccess(user);
     const scope = buildScope(tenantId);
-    const monthStart = startOfArgentinaMonth(now);
+    const current = { from: range.from, to: range.to };
+    const previous = { from: range.previousFrom, to: range.previousTo };
 
     const [chats, tickets, lines] = await Promise.all([
       access.can(PERMISSIONS.READ_CHATS)
-        ? this.loadChats(scope, monthStart, now)
+        ? this.loadChats(scope, current, previous, now)
         : null,
       access.can(PERMISSIONS.ACCESS_TECHNICAL_SERVICE)
-        ? this.loadTickets(scope, monthStart)
+        ? this.loadTickets(scope, current, previous)
         : null,
       access.isAdmin
         ? loadModuleLines(this.prisma, tenantId, AgentArea.TECHNICAL_SERVICE)
@@ -63,63 +78,81 @@ export class TechnicalDashboardService {
 
   private async loadChats(
     scope: ReturnType<typeof buildScope>,
-    monthStart: Date,
+    current: Interval,
+    previous: Interval,
     now: Date,
   ) {
     const dayKeys = lastArgentinaDayKeys(now, SERIES_DAYS);
     const seriesStart = new Date(
       now.getTime() - SERIES_DAYS * 24 * 60 * 60 * 1000,
     );
-    const resolvedThisMonth = {
+    const resolvedIn = (interval: Interval) => ({
       ...scope,
       status: ConversationStatus.RESOLVED,
-      updatedAt: { gte: monthStart },
-    };
-
-    const [byStatus, waiting, resolved, resolvedByAi, seriesRows] =
-      await Promise.all([
-        this.prisma.conversation.groupBy({
-          by: ['status'],
-          where: { ...scope, status: { not: ConversationStatus.RESOLVED } },
-          _count: { _all: true },
-        }),
-        this.prisma.conversation.findMany({
-          where: { ...scope, status: ConversationStatus.WAITING_AGENT },
-          orderBy: { updatedAt: 'asc' },
-          take: 6,
-          select: {
-            id: true,
-            updatedAt: true,
-            aiDiagnostic: true,
-            customer: { select: { name: true, phone: true } },
-          },
-        }),
-        this.prisma.conversation.count({ where: resolvedThisMonth }),
-        this.prisma.conversation.count({
-          where: {
-            ...resolvedThisMonth,
+      updatedAt: within(interval),
+    });
+    const countResolved = (interval: Interval, onlyAi: boolean) =>
+      this.prisma.conversation.count({
+        where: {
+          ...resolvedIn(interval),
+          ...(onlyAi && {
             messages: { none: { senderType: SenderType.AGENT } },
+          }),
+        },
+      });
+
+    const [
+      byStatus,
+      waiting,
+      resolved,
+      resolvedByAi,
+      previousResolved,
+      previousResolvedByAi,
+      seriesRows,
+    ] = await Promise.all([
+      this.prisma.conversation.groupBy({
+        by: ['status'],
+        where: { ...scope, status: { not: ConversationStatus.RESOLVED } },
+        _count: { _all: true },
+      }),
+      this.prisma.conversation.findMany({
+        where: { ...scope, status: ConversationStatus.WAITING_AGENT },
+        orderBy: { updatedAt: 'asc' },
+        take: 6,
+        select: {
+          id: true,
+          updatedAt: true,
+          aiDiagnostic: true,
+          customer: { select: { name: true, phone: true } },
+        },
+      }),
+      countResolved(current, false),
+      countResolved(current, true),
+      countResolved(previous, false),
+      countResolved(previous, true),
+      this.prisma.conversation.findMany({
+        where: { ...scope, createdAt: { gte: seriesStart } },
+        select: {
+          createdAt: true,
+          status: true,
+          _count: {
+            select: { messages: { where: { senderType: SenderType.AGENT } } },
           },
-        }),
-        this.prisma.conversation.findMany({
-          where: { ...scope, createdAt: { gte: seriesStart } },
-          select: {
-            createdAt: true,
-            status: true,
-            _count: {
-              select: { messages: { where: { senderType: SenderType.AGENT } } },
-            },
-          },
-        }),
-      ]);
+        },
+      }),
+    ]);
 
     return {
       open: Object.fromEntries(
         byStatus.map((row) => [row.status, row._count._all]),
       ),
       waiting,
-      resolvedThisMonth: resolved,
-      resolvedByAiThisMonth: resolvedByAi,
+      resolved,
+      resolvedByAi,
+      previous: {
+        resolved: previousResolved,
+        resolvedByAi: previousResolvedByAi,
+      },
       series: buildConversationSeries(
         dayKeys,
         seriesRows.map((row) => ({
@@ -133,9 +166,13 @@ export class TechnicalDashboardService {
 
   private async loadTickets(
     scope: ReturnType<typeof buildScope>,
-    monthStart: Date,
+    current: Interval,
+    previous: Interval,
   ) {
-    const ticketScope = { ...scope, category: TicketCategory.TECHNICAL_SUPPORT };
+    const ticketScope = {
+      ...scope,
+      category: TicketCategory.TECHNICAL_SUPPORT,
+    };
     const open = { ...ticketScope, status: { notIn: CLOSED_TICKET_STATUSES } };
     const ticketSelect = {
       id: true,
@@ -150,10 +187,25 @@ export class TechnicalDashboardService {
       equipment: { select: { name: true, serialNumber: true } },
     };
 
+    const countCreated = (interval: Interval) =>
+      this.prisma.ticket.count({
+        where: { ...ticketScope, createdAt: within(interval) },
+      });
+    const countResolved = (interval: Interval) =>
+      this.prisma.ticket.count({
+        where: {
+          ...ticketScope,
+          status: TicketStatus.RESOLVED,
+          updatedAt: within(interval),
+        },
+      });
+
     const [
       byStatus,
-      createdThisMonth,
-      resolvedThisMonth,
+      created,
+      resolved,
+      previousCreated,
+      previousResolved,
       byReason,
       urgent,
       recent,
@@ -163,19 +215,13 @@ export class TechnicalDashboardService {
         where: open,
         _count: { _all: true },
       }),
-      this.prisma.ticket.count({
-        where: { ...ticketScope, createdAt: { gte: monthStart } },
-      }),
-      this.prisma.ticket.count({
-        where: {
-          ...ticketScope,
-          status: TicketStatus.RESOLVED,
-          updatedAt: { gte: monthStart },
-        },
-      }),
+      countCreated(current),
+      countResolved(current),
+      countCreated(previous),
+      countResolved(previous),
       this.prisma.ticket.groupBy({
         by: ['reason'],
-        where: { ...ticketScope, createdAt: { gte: monthStart } },
+        where: { ...ticketScope, createdAt: within(current) },
         _count: { _all: true },
       }),
       this.prisma.ticket.findMany({
@@ -196,8 +242,9 @@ export class TechnicalDashboardService {
       open: Object.fromEntries(
         byStatus.map((row) => [row.status, row._count._all]),
       ),
-      createdThisMonth,
-      resolvedThisMonth,
+      created,
+      resolved,
+      previous: { created: previousCreated, resolved: previousResolved },
       byReason: byReason
         .map((row) => ({ reason: row.reason, count: row._count._all }))
         .sort((a, b) => b.count - a.count),
