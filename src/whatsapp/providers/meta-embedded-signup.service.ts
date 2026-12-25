@@ -163,17 +163,16 @@ export class MetaEmbeddedSignupService {
       redirectUriCandidates = [],
     } = params;
 
-    // Si vino un redirectUri explícito (el xd_arbiter del SDK o el del flujo OAuth directo) se prueba primero,
-    // también sin el fragmento (#cb=…). Después, siempre, sin redirect_uri y con "" (lo que Meta documenta
-    // para Embedded Signup) y por último las URLs del navegador. Un canje fallido por 36008 no consume el code.
+    // Si vino un redirectUri explícito (el xd_arbiter del SDK o el del flujo OAuth directo) se prueba primero.
+    // Después, siempre, sin redirect_uri y con "" (lo que Meta documenta para Embedded Signup) y por último
+    // las URLs del navegador. Un canje rechazado por el redirect_uri no consume el code.
     const trimmedExplicit = explicitRedirectUri?.trim();
-    const explicitWithoutFragment = trimmedExplicit?.split('#')[0];
     const candidates = redirectUriCandidates
       .map((u) => u.trim())
       .filter(Boolean);
     const attempts: Array<string | undefined> = Array.from(
       new Set([
-        ...(trimmedExplicit ? [trimmedExplicit, explicitWithoutFragment] : []),
+        ...(trimmedExplicit ? [trimmedExplicit] : []),
         undefined,
         '',
         ...candidates,
@@ -221,8 +220,12 @@ export class MetaEmbeddedSignupService {
           'Error desconocido al validar el código en Meta';
         if (!primaryMetaMessage) primaryMetaMessage = message;
 
+        // 36008: redirect_uri distinto al del diálogo; 191: URL fuera de los dominios de la app.
+        // En los dos casos el code sigue sirviendo y se prueba la variante siguiente.
         const isRedirectMismatch =
-          metaError?.error_subcode === 36008 || /redirect_uri/i.test(message);
+          metaError?.error_subcode === 36008 ||
+          metaError?.code === 191 ||
+          /redirect_uri/i.test(message);
 
         this.logger.warn(
           `[Meta OAuth] Falló canje (${redirectUri === undefined ? 'sin redirect_uri' : `redirect_uri=${redirectUri || '""'}`}) subcode=${metaError?.error_subcode ?? 'N/A'}: ${message}`,

@@ -164,28 +164,22 @@ describe('MetaEmbeddedSignupService', () => {
     expect(result.accessToken).toBe('EAA-TOKEN-RETRY');
   });
 
-  it('si falla el redirect_uri del SDK (xd_arbiter), prueba sin el fragmento y después sin redirect_uri', async () => {
+  it('si falla el redirect_uri del SDK (xd_arbiter), sigue sin redirect_uri aunque Meta responda 191', async () => {
     const { service, httpService } = buildService();
-    const redirectMismatchError = {
+    const metaError = (code: number, error_subcode?: number) => ({
       response: {
         data: {
-          error: {
-            code: 100,
-            error_subcode: 36008,
-            message: 'Error validating verification code.',
-          },
+          error: { code, error_subcode, message: 'Meta rechazó el canje' },
         },
       },
-    };
+    });
     const sdkRedirectUri =
       'https://staticxx.facebook.com/x/connect/xd_arbiter/?version=46#cb=f1&domain=helpdesk.helpcopies.com';
 
     httpService.post
-      .mockReturnValueOnce(throwError(() => redirectMismatchError))
-      .mockReturnValueOnce(throwError(() => redirectMismatchError))
-      .mockReturnValueOnce(
-        of({ data: { access_token: 'EAA-TOKEN-NO-REDIRECT' } }),
-      )
+      .mockReturnValueOnce(throwError(() => metaError(100, 36008)))
+      .mockReturnValueOnce(throwError(() => metaError(191)))
+      .mockReturnValueOnce(of({ data: { access_token: 'EAA-TOKEN-EMPTY' } }))
       .mockReturnValueOnce(of({ data: { success: true } }));
     httpService.get
       .mockReturnValueOnce(of({ data: { data: [{ id: 'phone-888' }] } }))
@@ -205,13 +199,13 @@ describe('MetaEmbeddedSignupService', () => {
     expect(bodies[0]).toContain(
       `redirect_uri=${encodeURIComponent(sdkRedirectUri)}`,
     );
-    expect(bodies[1]).toContain(
-      `redirect_uri=${encodeURIComponent('https://staticxx.facebook.com/x/connect/xd_arbiter/?version=46')}`,
-    );
-    expect(bodies[2]).toBe(
+    expect(bodies[1]).toBe(
       'client_id=1181650214331515&client_secret=secret-123&code=oauth-code-xyz',
     );
-    expect(result.accessToken).toBe('EAA-TOKEN-NO-REDIRECT');
+    expect(bodies[2]).toBe(
+      'client_id=1181650214331515&client_secret=secret-123&code=oauth-code-xyz&redirect_uri=',
+    );
+    expect(result.accessToken).toBe('EAA-TOKEN-EMPTY');
   });
 
   it('debe usar redirectUri explícito de OAuth directo y resolver WABA vía debug_token', async () => {
