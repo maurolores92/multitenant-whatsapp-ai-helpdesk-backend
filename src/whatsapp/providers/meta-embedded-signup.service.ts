@@ -1,8 +1,4 @@
-import {
-  BadRequestException,
-  Injectable,
-  Logger,
-} from '@nestjs/common';
+import { BadRequestException, Injectable, Logger } from '@nestjs/common';
 import { HttpService } from '@nestjs/axios';
 import { ConfigService } from '@nestjs/config';
 import { firstValueFrom } from 'rxjs';
@@ -167,12 +163,22 @@ export class MetaEmbeddedSignupService {
       redirectUriCandidates = [],
     } = params;
 
-    // Si vino un redirectUri explícito (flujo OAuth directo), se envía primero; sino empieza sin redirect_uri
+    // Si vino un redirectUri explícito (el xd_arbiter del SDK o el del flujo OAuth directo) se prueba primero,
+    // también sin el fragmento (#cb=…). Después, siempre, sin redirect_uri y con "" (lo que Meta documenta
+    // para Embedded Signup) y por último las URLs del navegador. Un canje fallido por 36008 no consume el code.
     const trimmedExplicit = explicitRedirectUri?.trim();
-    const candidates = redirectUriCandidates.map((u) => u.trim()).filter(Boolean);
-    const attempts: Array<string | undefined> = trimmedExplicit
-      ? Array.from(new Set([trimmedExplicit, ...candidates]))
-      : [undefined, '', ...Array.from(new Set(candidates))];
+    const explicitWithoutFragment = trimmedExplicit?.split('#')[0];
+    const candidates = redirectUriCandidates
+      .map((u) => u.trim())
+      .filter(Boolean);
+    const attempts: Array<string | undefined> = Array.from(
+      new Set([
+        ...(trimmedExplicit ? [trimmedExplicit, explicitWithoutFragment] : []),
+        undefined,
+        '',
+        ...candidates,
+      ]),
+    );
 
     let primaryMetaMessage = '';
 
@@ -267,7 +273,9 @@ export class MetaEmbeddedSignupService {
                 s?.scope === 'whatsapp_business_management' ||
                 s?.scope === 'whatsapp_business_messaging',
             )
-            .flatMap((s: any) => (Array.isArray(s.target_ids) ? s.target_ids : []))
+            .flatMap((s: any) =>
+              Array.isArray(s.target_ids) ? s.target_ids : [],
+            )
             .map(String),
         ),
       );
@@ -310,9 +318,12 @@ export class MetaEmbeddedSignupService {
         ]) {
           try {
             const wabaRes = await firstValueFrom(
-              this.httpService.get(`${graphUrl}/${apiVersion}/${biz.id}/${edge}`, {
-                headers: { Authorization: `Bearer ${accessToken}` },
-              }),
+              this.httpService.get(
+                `${graphUrl}/${apiVersion}/${biz.id}/${edge}`,
+                {
+                  headers: { Authorization: `Bearer ${accessToken}` },
+                },
+              ),
             );
             const firstWaba = Array.isArray(wabaRes.data?.data)
               ? wabaRes.data.data[0]

@@ -22,7 +22,9 @@ describe('MetaEmbeddedSignupService', () => {
     };
 
     const configService = {
-      get: jest.fn((key: string, defaultVal?: string) => env[key] ?? defaultVal),
+      get: jest.fn(
+        (key: string, defaultVal?: string) => env[key] ?? defaultVal,
+      ),
     };
 
     const httpService = {
@@ -162,6 +164,56 @@ describe('MetaEmbeddedSignupService', () => {
     expect(result.accessToken).toBe('EAA-TOKEN-RETRY');
   });
 
+  it('si falla el redirect_uri del SDK (xd_arbiter), prueba sin el fragmento y después sin redirect_uri', async () => {
+    const { service, httpService } = buildService();
+    const redirectMismatchError = {
+      response: {
+        data: {
+          error: {
+            code: 100,
+            error_subcode: 36008,
+            message: 'Error validating verification code.',
+          },
+        },
+      },
+    };
+    const sdkRedirectUri =
+      'https://staticxx.facebook.com/x/connect/xd_arbiter/?version=46#cb=f1&domain=helpdesk.helpcopies.com';
+
+    httpService.post
+      .mockReturnValueOnce(throwError(() => redirectMismatchError))
+      .mockReturnValueOnce(throwError(() => redirectMismatchError))
+      .mockReturnValueOnce(
+        of({ data: { access_token: 'EAA-TOKEN-NO-REDIRECT' } }),
+      )
+      .mockReturnValueOnce(of({ data: { success: true } }));
+    httpService.get
+      .mockReturnValueOnce(of({ data: { data: [{ id: 'phone-888' }] } }))
+      .mockReturnValueOnce(linkedPhone('+54 9 11 2688-2173'));
+
+    const result = await service.completeOnboarding({
+      code: 'oauth-code-xyz',
+      wabaId: 'waba-999',
+      phoneNumberId: 'phone-888',
+      redirectUri: sdkRedirectUri,
+      redirectUriCandidates: ['https://helpdesk.helpcopies.com/companies'],
+    });
+
+    const bodies = httpService.post.mock.calls
+      .slice(0, 3)
+      .map((call) => call[1]);
+    expect(bodies[0]).toContain(
+      `redirect_uri=${encodeURIComponent(sdkRedirectUri)}`,
+    );
+    expect(bodies[1]).toContain(
+      `redirect_uri=${encodeURIComponent('https://staticxx.facebook.com/x/connect/xd_arbiter/?version=46')}`,
+    );
+    expect(bodies[2]).toBe(
+      'client_id=1181650214331515&client_secret=secret-123&code=oauth-code-xyz',
+    );
+    expect(result.accessToken).toBe('EAA-TOKEN-NO-REDIRECT');
+  });
+
   it('debe usar redirectUri explícito de OAuth directo y resolver WABA vía debug_token', async () => {
     const { service, httpService } = buildService();
 
@@ -188,7 +240,10 @@ describe('MetaEmbeddedSignupService', () => {
         of({
           data: {
             data: [
-              { id: 'phone-from-waba-1', display_phone_number: '+54 9 223 777-8888' },
+              {
+                id: 'phone-from-waba-1',
+                display_phone_number: '+54 9 223 777-8888',
+              },
             ],
           },
         }),
@@ -239,7 +294,10 @@ describe('MetaEmbeddedSignupService', () => {
         of({
           data: {
             data: [
-              { id: 'phone-from-biz-1', display_phone_number: '+54 9 223 111-2222' },
+              {
+                id: 'phone-from-biz-1',
+                display_phone_number: '+54 9 223 111-2222',
+              },
             ],
           },
         }),
