@@ -13,6 +13,20 @@ import {
 import { UpdateTicketDto } from './dto/update-ticket.dto';
 import { TECHNICAL_TICKETS_FILTER } from './technical-tickets.filter';
 
+/**
+ * Registra cuándo el ticket pasó a Resuelto (para medir el tiempo de resolución).
+ * Si se reabre, se borra; si ya estaba resuelto, no se toca.
+ */
+const resolvedAtChange = (
+  currentStatus: TicketStatus,
+  nextStatus?: TicketStatus,
+) => {
+  if (!nextStatus || nextStatus === currentStatus) return {};
+  return {
+    resolvedAt: nextStatus === TicketStatus.RESOLVED ? new Date() : null,
+  };
+};
+
 @Injectable()
 export class TicketsService {
   constructor(
@@ -139,7 +153,7 @@ export class TicketsService {
     actorUserId: string,
     expectedCategory?: TicketCategory,
   ) {
-    await this.getTicketById(tenantId, id, expectedCategory);
+    const current = await this.getTicketById(tenantId, id, expectedCategory);
 
     if (dto.customerId) {
       const customer = await this.prisma.customer.findFirst({
@@ -175,6 +189,7 @@ export class TicketsService {
         ...(dto.equipmentId !== undefined ? { equipmentId: dto.equipmentId || null } : {}),
         ...(dto.problemTypeId !== undefined ? { problemTypeId: dto.problemTypeId || null } : {}),
         ...(dto.status ? { status: dto.status } : {}),
+        ...resolvedAtChange(current.status, dto.status),
         ...(dto.priority ? { priority: dto.priority } : {}),
         ...(dto.serviceType ? { serviceType: dto.serviceType } : {}),
         ...(dto.reason ? { reason: dto.reason } : {}),

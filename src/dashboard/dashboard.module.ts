@@ -4,8 +4,10 @@ import { TechnicalDashboardService } from './technical/technical-dashboard.servi
 import { AccountingDashboardService } from './accounting/accounting-dashboard.service';
 import { AiImpactService } from './impact/ai-impact.service';
 import { AiSavingsSettingsService } from './impact/ai-savings-settings.service';
+import { TechnicalPerformanceService } from './technical/technical-performance.service';
+import { AccountingPagesService } from './accounting/accounting-pages.service';
 
-/** Dashboards de solo lectura, uno por módulo, y el impacto (horas ahorradas) de la IA. */
+/** Dashboards de solo lectura, uno por módulo: impacto de la IA, rendimiento y páginas impresas. */
 @Module({
   controllers: [DashboardController],
   providers: [
@@ -13,6 +15,8 @@ import { AiSavingsSettingsService } from './impact/ai-savings-settings.service';
     AccountingDashboardService,
     AiImpactService,
     AiSavingsSettingsService,
+    TechnicalPerformanceService,
+    AccountingPagesService,
   ],
 })
 export class DashboardModule {}

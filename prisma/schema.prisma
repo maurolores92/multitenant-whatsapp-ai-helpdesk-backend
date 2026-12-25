@@ -435,9 +435,10 @@ model Conversation {
   lastReadByUserId String?
   lastReadBy       User?     @relation("UserReadConversations", fields: [lastReadByUserId], references: [id], onDelete: SetNull)
 
-  lastMessageAt DateTime @default(now())
-  createdAt     DateTime @default(now())
-  updatedAt     DateTime @updatedAt
+  lastMessageAt DateTime  @default(now())
+  resolvedAt    DateTime? // Cuándo se marcó resuelta (null: abierta, o resuelta antes de registrar este dato)
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
 
   messages Message[]
   tickets  Ticket[]
@@ -519,7 +520,8 @@ model Ticket {
   assignedTechnicianId String?
   assignedTechnician   User?        @relation("TechnicianAssignedTickets", fields: [assignedTechnicianId], references: [id])
 
-  resolutionNotes String? @db.Text
+  resolutionNotes String?   @db.Text
+  resolvedAt      DateTime? // Cuándo pasó a Resuelto (null: no resuelto, o resuelto antes de registrar este dato)
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt

@@ -22,6 +22,8 @@ import { DashboardPeriodQueryDto } from './impact/dto/dashboard-period-query.dto
 import { UpdateAiSavingsSettingsDto } from './impact/dto/update-ai-savings-settings.dto';
 import { AiImpactService } from './impact/ai-impact.service';
 import { AiSavingsSettingsService } from './impact/ai-savings-settings.service';
+import { TechnicalPerformanceService } from './technical/technical-performance.service';
+import { AccountingPagesService } from './accounting/accounting-pages.service';
 
 /** Período pedido, o error si el rango personalizado no es válido. */
 const requireRange = (query: DashboardPeriodQueryDto, now: Date) => {
@@ -46,6 +48,8 @@ export class DashboardController {
     private readonly accountingDashboard: AccountingDashboardService,
     private readonly impactService: AiImpactService,
     private readonly savingsSettings: AiSavingsSettingsService,
+    private readonly technicalPerformance: TechnicalPerformanceService,
+    private readonly accountingPages: AccountingPagesService,
   ) {}
 
   /** Horas (y pesos) ahorrados por la IA en cada módulo del usuario, con el período anterior para comparar. */
@@ -95,6 +99,33 @@ export class DashboardController {
       now,
       requireRange(query, now),
     );
+  }
+
+  /** Tiempos de respuesta y de resolución, y cuándo escriben los clientes, en el período. */
+  @Get('technical-service/performance')
+  @RequireArea(AgentArea.TECHNICAL_SERVICE)
+  getTechnicalPerformance(
+    @CurrentTenant() tenantId: string,
+    @CurrentUser() user: DashboardUser,
+    @Query() query: DashboardPeriodQueryDto,
+  ) {
+    const now = new Date();
+    return this.technicalPerformance.getPerformance(
+      tenantId,
+      user,
+      requireRange(query, now),
+      now,
+    );
+  }
+
+  /** Páginas impresas por los clientes contadores en los últimos meses. */
+  @Get('accounting/pages')
+  @RequireArea(AgentArea.ACCOUNTING)
+  getAccountingPages(
+    @CurrentTenant() tenantId: string,
+    @CurrentUser() user: DashboardUser,
+  ) {
+    return this.accountingPages.getPages(tenantId, user);
   }
 
   @Get('accounting')

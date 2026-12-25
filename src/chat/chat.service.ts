@@ -95,7 +95,7 @@ export class ChatService {
       if (elapsedMs > contextHours * 60 * 60 * 1000) {
         await this.prisma.conversation.update({
           where: { id: conversation.id },
-          data: { status: ConversationStatus.RESOLVED },
+          data: { status: ConversationStatus.RESOLVED, resolvedAt: new Date() },
         });
         await this.auditService.log({
           tenantId,
@@ -387,7 +387,7 @@ export class ChatService {
 
     const updated = await this.prisma.conversation.update({
       where: { id: conversationId },
-      data: { status: ConversationStatus.RESOLVED },
+      data: { status: ConversationStatus.RESOLVED, resolvedAt: new Date() },
     });
 
     await this.auditService.log({
