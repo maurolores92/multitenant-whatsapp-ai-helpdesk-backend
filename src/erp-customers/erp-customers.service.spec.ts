@@ -6,7 +6,7 @@ import { ErpCustomersService } from './erp-customers.service';
 describe('ErpCustomersService.updateCoverageOverride', () => {
   const equipmentRow = {
     id: 'eq-1',
-    name: 'HP LASERJET M501 (Int. 4054)',
+    name: 'HP LASERJET M501 (ID 4054)',
     brand: 'HP',
     model: 'M501',
     serialNumber: 'PHC5R11466',

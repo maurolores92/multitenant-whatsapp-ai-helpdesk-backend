@@ -55,7 +55,7 @@ describe('erp-customers.mapper', () => {
   it('une el equipo local con su contrato', () => {
     const row = toEquipmentRow({
       id: 'eq-1',
-      name: 'Ricoh MP 301 (Int. 4512)',
+      name: 'Ricoh MP 301 (ID 4512)',
       brand: 'Ricoh',
       model: 'MP 301',
       serialNumber: 'ABC',

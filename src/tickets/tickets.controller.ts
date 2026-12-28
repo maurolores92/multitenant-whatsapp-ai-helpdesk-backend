@@ -11,6 +11,7 @@ import {
 import { TicketsService } from './tickets.service';
 import { UpdateTicketDto } from './dto/update-ticket.dto';
 import { NotifyServiceOrderDto } from './dto/notify-service-order.dto';
+import { GenerateErpServiceOrderDto } from './dto/generate-erp-service-order.dto';
 import { ServiceOrderNoticeService } from './services/service-order-notice.service';
 import { TicketCategoryService } from './services/ticket-category.service';
 import { ErpServiceOrderService } from './services/erp-service-order.service';
@@ -188,11 +189,13 @@ export class TicketsController {
     @CurrentTenant() tenantId: string,
     @CurrentUser('id') actorUserId: string,
     @Param('id') id: string,
+    @Body() body: GenerateErpServiceOrderDto,
   ) {
     return this.erpServiceOrder.generate({
       tenantId,
       ticketId: id,
       actorUserId,
+      note: body.note,
     });
   }
 

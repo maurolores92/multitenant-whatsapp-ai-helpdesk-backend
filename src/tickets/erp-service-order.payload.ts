@@ -54,6 +54,7 @@ const optional = (value: string | null | undefined, max: number) => {
 export const buildErpServiceOrderRequest = (
   ticket: ErpOrderTicket,
   operatorName: string,
+  note?: string,
 ): ErpServiceOrderRequest => {
   const contact = ticket.conversation?.customer ?? ticket.customer;
 
@@ -71,6 +72,7 @@ export const buildErpServiceOrderRequest = (
     contactPhone: optional(contact.phone, 50),
     title: optional(ticket.title, MAX_TITLE) ?? 'Reclamo desde WhatsApp',
     description: optional(ticket.description, MAX_DESCRIPTION),
+    note: optional(note, MAX_DESCRIPTION),
     operatorName: optional(operatorName, 120) ?? 'Operador de WhatsApp IA',
   };
 };

@@ -130,7 +130,8 @@ export function mapErpMachineSnapshot(
 /**
  * Equipo local (tabla `equipments`) a partir de la misma fila de /integrations/whatsapp/machines.
  * Mantiene el formato que usaba /machines: `externalCode` = ID de máquina del ERP, nombre con
- * "(Int. N°)" y `specifications.internalCode`/`erpId`, que usa la búsqueda de equipos de la IA.
+ * "(ID N°)" (el "ID del Equipo" del ERP, `machine.code`) y `specifications.internalCode`/`erpId`,
+ * que usa la búsqueda de equipos de la IA.
  */
 export function mapErpMachineToEquipment(
   row: UnknownRecord,
@@ -148,7 +149,7 @@ export function mapErpMachineToEquipment(
     externalCode: String(snapshot.erpMachineId),
     clientCode: snapshot.codClient,
     name: snapshot.internalCode
-      ? `${displayName} (Int. ${snapshot.internalCode})`
+      ? `${displayName} (ID ${snapshot.internalCode})`
       : displayName,
     brand: snapshot.brand,
     model: snapshot.model,

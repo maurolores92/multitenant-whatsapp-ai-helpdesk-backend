@@ -16,6 +16,8 @@ export interface ErpServiceOrderGeneration {
   tenantId: string;
   ticketId: string;
   actorUserId: string;
+  /** Observaciones editadas por el operador (opcional). */
+  note?: string;
 }
 
 export interface GeneratedErpServiceOrder {
@@ -41,6 +43,7 @@ export class ErpServiceOrderService {
     tenantId,
     ticketId,
     actorUserId,
+    note,
   }: ErpServiceOrderGeneration): Promise<GeneratedErpServiceOrder> {
     const ticket = await this.prisma.ticket.findFirst({
       where: {
@@ -75,7 +78,11 @@ export class ErpServiceOrderService {
       where: { id: actorUserId },
       select: { name: true },
     });
-    const request = buildErpServiceOrderRequest(ticket, actor?.name ?? '');
+    const request = buildErpServiceOrderRequest(
+      ticket,
+      actor?.name ?? '',
+      note,
+    );
     const order = await this.erpClient.createOrder(request);
 
     const serviceOrderNumber = String(order.orderNumber ?? '').trim();

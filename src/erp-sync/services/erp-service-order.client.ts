@@ -30,6 +30,8 @@ export interface ErpServiceOrderRequest {
   contactPhone?: string;
   title: string;
   description?: string;
+  /** Observaciones editadas por el operador; si no viene, el ERP las arma con el reclamo. */
+  note?: string;
   operatorName: string;
 }
 

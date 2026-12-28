@@ -344,14 +344,14 @@ export async function callGeminiWithRetry<T>(
 export const LOOKUP_EQUIPMENT_TOOL: FunctionDeclaration = {
   name: 'buscar_equipo_por_id',
   description:
-    'Consulta la base de datos de máquinas/equipos del tenant por ID, código externo, código interno, ID legado o número de serie. Devuelve los datos del equipo y del cliente propietario asociado mediante codClient.',
+    'Consulta la base de datos de máquinas/equipos del tenant por ID del equipo (el "ID del Equipo" del ERP), código externo, ID legado o número de serie. Devuelve los datos del equipo y del cliente propietario asociado mediante codClient.',
   parameters: {
     type: Type.OBJECT,
     properties: {
       codigoEquipo: {
         type: Type.STRING,
         description:
-          'ID, código interno, código externo del ERP o número de serie de la máquina suministrado por el cliente.',
+          'ID del equipo, código externo del ERP o número de serie de la máquina suministrado por el cliente.',
       },
     },
     required: ['codigoEquipo'],
@@ -447,6 +447,8 @@ export async function findEquipmentAndClientByCode(
               },
             ]
           : []),
+        { name: { contains: `(ID ${clean})`, mode: 'insensitive' } },
+        // Nombre anterior a la sincronización que lo renombra a "(ID …)"
         { name: { contains: `(Int. ${clean})`, mode: 'insensitive' } },
       ],
     },

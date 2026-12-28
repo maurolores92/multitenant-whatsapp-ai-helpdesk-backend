@@ -98,6 +98,16 @@ describe('ErpServiceOrderService', () => {
     );
   });
 
+  it('pasa al ERP la observación que editó el operador', async () => {
+    const { service, erpClient } = build();
+
+    await service.generate({ ...request, note: 'Llevar kit de rodillos' });
+
+    expect(erpClient.createOrder).toHaveBeenCalledWith(
+      expect.objectContaining({ note: 'Llevar kit de rodillos' }),
+    );
+  });
+
   it('ticket de otra empresa o de Insumos: no encontrado y sin llamar al ERP', async () => {
     const { service, erpClient } = build(null);
     await expect(service.generate(request)).rejects.toBeInstanceOf(

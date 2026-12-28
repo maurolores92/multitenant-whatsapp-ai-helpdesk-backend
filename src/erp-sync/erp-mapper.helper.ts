@@ -250,7 +250,8 @@ export function mapErpEquipment(
     pickStr(row, ['name', 'nombre', 'descripcion']) ||
     `Equipo #${codeStr || externalCode}`;
 
-  const fullName = codeStr ? `${displayName} (Int. ${codeStr})` : displayName;
+  // codeStr = "ID del Equipo" del ERP (machine.code), el mismo que ve el cliente en la etiqueta
+  const fullName = codeStr ? `${displayName} (ID ${codeStr})` : displayName;
 
   const statusRaw = String(row?.status || 'ACTIVE').toUpperCase();
   const status: EquipmentStatus =

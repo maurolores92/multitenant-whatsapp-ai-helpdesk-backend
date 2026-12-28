@@ -19,18 +19,9 @@ export interface ServiceOrderNoticeRequest {
   actorUserId: string;
 }
 
-type NoticeTicket = {
-  customer: { name: string };
-  equipment: { name: string; serialNumber: string | null } | null;
-};
-
-const buildDefaultNotice = (ticket: NoticeTicket, orderNumber: string) => {
-  const equipmentText = ticket.equipment
-    ? ` sobre el equipo *${ticket.equipment.name}*${ticket.equipment.serialNumber ? ` (S/N: ${ticket.equipment.serialNumber})` : ''}`
-    : '';
-
-  return `Estimado/a ${ticket.customer.name}, le informamos que se ha generado la *Orden de Servicio N° ${orderNumber}* para la atención técnica de su caso${equipmentText}. Nuestro equipo técnico se encuentra gestionando su solicitud con la máxima prioridad.`;
-};
+/** Aviso predeterminado al cliente: corto, solo el número de orden. */
+export const buildDefaultNotice = (orderNumber: string) =>
+  `Se generó la orden N° ${orderNumber} para la atención técnica de su equipo.`;
 
 /**
  * Vincula el N° de Orden de Servicio del ERP al ticket y se lo envía al cliente por WhatsApp,
@@ -72,7 +63,7 @@ export class ServiceOrderNoticeService {
 
     const orderNumber = serviceOrderNumber.trim();
     const messageToSend =
-      customMessage?.trim() || buildDefaultNotice(ticket, orderNumber);
+      customMessage?.trim() || buildDefaultNotice(orderNumber);
 
     const updatedTicket = await this.prisma.ticket.update({
       where: { id: ticketId },

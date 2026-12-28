@@ -65,8 +65,18 @@ describe('erp-service-order.payload', () => {
       contactPhone: '+5492266000001',
       title: 'Equipo no imprime',
       description: 'Atasco en bandeja 2',
+      note: undefined,
       operatorName: 'Juan Gómez',
     });
+  });
+
+  it('envía la observación que editó el operador (sin espacios sobrantes)', () => {
+    expect(
+      buildErpServiceOrderRequest(ticket(), 'Juan', '  Llevar rodillos  ').note,
+    ).toBe('Llevar rodillos');
+    expect(
+      buildErpServiceOrderRequest(ticket(), 'Juan', '   ').note,
+    ).toBeUndefined();
   });
 
   it('cliente no registrado (TyM): sin código ni equipo, con el equipo informado', () => {

@@ -126,7 +126,7 @@ describe('mapErpMachineSnapshot', () => {
       ).toMatchObject({
         externalCode: '7',
         clientCode: '000123',
-        name: 'Ricoh MP 301 (Int. 4512)',
+        name: 'Ricoh MP 301 (ID 4512)',
         status: 'ACTIVE',
         specifications: {
           erpId: 7,
