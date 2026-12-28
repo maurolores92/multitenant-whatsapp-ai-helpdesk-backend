@@ -45,6 +45,7 @@ const toDate = (value: unknown): Date | null => {
 const KIND_BY_ERP_VALUE: Record<string, ErpContractKind> = {
   SUBSCRIBER: ErpContractKind.SUBSCRIBER,
   TYM: ErpContractKind.TYM,
+  RENTAL: ErpContractKind.RENTAL,
   OTHER: ErpContractKind.OTHER,
 };
 
@@ -56,6 +57,7 @@ const inferKind = (
   const label = `${slug || ''} ${name || ''}`.toLowerCase();
   if (/abonado/.test(label)) return ErpContractKind.SUBSCRIBER;
   if (/\btym\b|cliente-tym/.test(label)) return ErpContractKind.TYM;
+  if (isRentalContract(label)) return ErpContractKind.RENTAL;
   return ErpContractKind.OTHER;
 };
 
@@ -84,9 +86,15 @@ export function mapErpMachineSnapshot(
   const contractType = asRecord(row.contractType);
   const contractTypeName = text(contractType.name);
   const contractTypeSlug = text(contractType.slug);
-  const kind =
+  const erpKind =
     KIND_BY_ERP_VALUE[text(contractType.kind)?.toUpperCase() ?? ''] ??
     inferKind(contractTypeSlug, contractTypeName);
+  // Un ERP anterior a la clase RENTAL informa a los alquilados como OTHER
+  const kind =
+    erpKind === ErpContractKind.OTHER &&
+    isRentalContract(contractTypeName, contractTypeSlug)
+      ? ErpContractKind.RENTAL
+      : erpKind;
 
   const contracts = Array.isArray(row.contracts)
     ? row.contracts.map(asRecord)
@@ -94,7 +102,7 @@ export function mapErpMachineSnapshot(
   const mainContract = pickMainContract(contracts);
   const coverage = asRecord(row.coverage);
   // Un alquilado ya paga todo: incluye servicio técnico, repuestos y tóner aunque el ERP no lo marque
-  const isRental = isRentalContract(contractTypeName, contractTypeSlug);
+  const isRental = kind === ErpContractKind.RENTAL;
   const fixedCopies = mainContract ? Number(mainContract.fixedCopies) : NaN;
 
   return {

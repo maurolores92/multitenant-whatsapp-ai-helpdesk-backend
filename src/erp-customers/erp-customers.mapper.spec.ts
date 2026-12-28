@@ -102,11 +102,32 @@ describe('erp-customers.mapper', () => {
   it('lista las clases de contrato sin repetir y en orden estable', () => {
     expect(
       distinctContractKinds([
-        { contractKind: ErpContractKind.TYM },
-        { contractKind: ErpContractKind.SUBSCRIBER },
-        { contractKind: ErpContractKind.TYM },
+        {
+          contractKind: ErpContractKind.TYM,
+          contractTypeName: 'CLIENTE TYM 1',
+        },
+        {
+          contractKind: ErpContractKind.SUBSCRIBER,
+          contractTypeName: 'CLIENTE ABONADO 1',
+        },
+        {
+          contractKind: ErpContractKind.TYM,
+          contractTypeName: 'CLIENTE TYM 2',
+        },
       ]),
     ).toEqual([ErpContractKind.SUBSCRIBER, ErpContractKind.TYM]);
+  });
+
+  it('muestra como Alquilado al que el ERP todavía informa como otro tipo', () => {
+    expect(
+      distinctContractKinds([
+        {
+          contractKind: ErpContractKind.OTHER,
+          contractTypeName: 'Alquilado 1',
+        },
+        { contractKind: ErpContractKind.OTHER, contractTypeName: 'Venta' },
+      ]),
+    ).toEqual([ErpContractKind.RENTAL, ErpContractKind.OTHER]);
   });
 });
 

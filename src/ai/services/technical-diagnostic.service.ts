@@ -218,6 +218,7 @@ export class TechnicalDiagnosticService {
         hasContract: match.hasContract,
         includeToner: match.includeToner,
         contractSummary: match.contractSummary,
+        overrideSummary: match.overrideSummary,
         customerCompanyName: match.customer?.companyName || null,
         customerName: match.customer?.name || null,
         isExplicit: match.isExplicit,

@@ -102,7 +102,8 @@ enum TicketCategory {
 enum ErpContractKind {
   SUBSCRIBER // Cliente Abonado 1 / 2: la cobertura (técnico, repuestos, tóner) depende del equipo
   TYM // Cliente TyM 1 / 2: paga todo aparte
-  OTHER // Cualquier otro tipo (alquiler, leasing, etc.)
+  RENTAL // Alquilado 1 / 2: ya paga todo, incluye técnico, repuestos y tóner
+  OTHER // Cualquier otro tipo (venta, leasing, etc.)
 }
 
 enum EquipmentStatus {
@@ -155,26 +156,27 @@ model Tenant {
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
-  users                     User[]
-  customers                 Customer[]
-  equipments                Equipment[]
-  conversations             Conversation[]
-  tickets                   Ticket[]
-  messages                  Message[]
-  auditLogs                 AuditLog[]
-  notifications             Notification[]
-  aiRules                   AiRule[]
-  aiKnowledgeItems          AiKnowledgeItem[]
-  aiTrainingExamples        AiTrainingExample[]
-  erpIntegration            ErpIntegration?
-  problemTypes              ProblemType[]
-  erpMachineSnapshots       ErpMachineSnapshot[]
-  whatsappAgents            WhatsAppAgent[]
-  accountingClients         AccountingClient[]
-  accountingCounterReadings AccountingCounterReading[]
-  vipContacts               VipContact[]
-  aiSavingsSettings         AiSavingsSettings?
-  companyHolidays           CompanyHoliday[]
+  users                      User[]
+  customers                  Customer[]
+  equipments                 Equipment[]
+  conversations              Conversation[]
+  tickets                    Ticket[]
+  messages                   Message[]
+  auditLogs                  AuditLog[]
+  notifications              Notification[]
+  aiRules                    AiRule[]
+  aiKnowledgeItems           AiKnowledgeItem[]
+  aiTrainingExamples         AiTrainingExample[]
+  erpIntegration             ErpIntegration?
+  problemTypes               ProblemType[]
+  erpMachineSnapshots        ErpMachineSnapshot[]
+  whatsappAgents             WhatsAppAgent[]
+  accountingClients          AccountingClient[]
+  accountingCounterReadings  AccountingCounterReading[]
+  vipContacts                VipContact[]
+  aiSavingsSettings          AiSavingsSettings?
+  companyHolidays            CompanyHoliday[]
+  equipmentCoverageOverrides EquipmentCoverageOverride[]
 
   @@map("tenants")
 }
@@ -397,8 +399,9 @@ model Equipment {
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
-  tickets  Ticket[]
-  snapshot ErpMachineSnapshot?
+  tickets          Ticket[]
+  snapshot         ErpMachineSnapshot?
+  coverageOverride EquipmentCoverageOverride?
 
   @@index([tenantId, customerId])
   @@index([tenantId, serialNumber])
@@ -444,8 +447,8 @@ model Conversation {
   aiReplyDueAt    DateTime?
   aiReplyAttempts Int       @default(0)
 
-  createdAt     DateTime  @default(now())
-  updatedAt     DateTime  @updatedAt
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
 
   messages Message[]
   tickets  Ticket[]
@@ -900,4 +903,28 @@ model AiSavingsSettings {
   updatedAt       DateTime @updatedAt
 
   @@map("ai_savings_settings")
+}
+
+/// Excepción de cobertura de un equipo, cargada en WhatsApp IA. Pisa lo que dice el ERP para decidir
+/// entre Soporte Técnico e Insumos y lo que lee la IA. null = se usa lo que dice el ERP. Está aparte
+/// del snapshot para que la sincronización diaria no la borre.
+model EquipmentCoverageOverride {
+  id       String @id @default(uuid())
+  tenantId String
+  tenant   Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  equipmentId String    @unique
+  equipment   Equipment @relation(fields: [equipmentId], references: [id], onDelete: Cascade)
+
+  includesTechnicalService Boolean?
+  includesParts            Boolean?
+  includesToner            Boolean?
+  note                     String?  @db.Text
+  updatedById              String? // Usuario que hizo el último cambio
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([tenantId])
+  @@map("equipment_coverage_overrides")
 }

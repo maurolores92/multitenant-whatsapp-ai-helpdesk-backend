@@ -22,7 +22,10 @@ import {
 } from '@google/genai';
 import type { PrismaService } from '../prisma/prisma.service';
 import { buildBusinessScopePolicy } from './business-scope.policy';
-import { describeSnapshotCoverage } from './contract-coverage.context';
+import {
+  describeCoverageOverride,
+  describeSnapshotCoverage,
+} from './contract-coverage.context';
 import { isRentalContract } from './ticket-category.policy';
 import { extractEquipmentCodes } from './equipment-code.extractor';
 
@@ -156,6 +159,8 @@ export function buildCustomerConversationContext(params: {
     includeToner?: boolean | null;
     /** Contrato y cobertura según el ERP (ver contract-coverage.context). Reemplaza machineType/includeToner. */
     contractSummary?: string | null;
+    /** Excepción de cobertura cargada en WhatsApp IA para un equipo sin snapshot. */
+    overrideSummary?: string | null;
     customerCompanyName?: string | null;
     customerName?: string | null;
     /** false = coincide con un número que escribió el cliente, pero no dijo que fuera el ID del equipo. */
@@ -216,6 +221,7 @@ export function buildCustomerConversationContext(params: {
                   typeof eq.hasContract === 'boolean'
                     ? `Tiene contrato: ${eq.hasContract ? 'SÍ' : 'NO'}`
                     : null,
+                  eq.overrideSummary ?? null,
                 ];
             const contractInfo = contractParts.some(Boolean)
               ? `, ${contractParts.filter(Boolean).join(', ')}`
@@ -394,6 +400,8 @@ export async function findEquipmentAndClientByCode(
     includeTechnicalService: boolean | null;
     /** Contrato y cobertura según el snapshot del ERP (null si el equipo aún no tiene snapshot). */
     contractSummary: string | null;
+    /** Excepción de cobertura de un equipo sin snapshot (con snapshot ya va en contractSummary). */
+    overrideSummary: string | null;
     customer: {
       customerId: string;
       externalCode: string | null;
@@ -442,7 +450,7 @@ export async function findEquipmentAndClientByCode(
         { name: { contains: `(Int. ${clean})`, mode: 'insensitive' } },
       ],
     },
-    include: { customer: true, snapshot: true },
+    include: { customer: true, snapshot: true, coverageOverride: true },
     take: 5,
   });
 
@@ -474,7 +482,7 @@ export async function findEquipmentAndClientByCode(
             : []),
         ],
       },
-      include: { customer: true, snapshot: true },
+      include: { customer: true, snapshot: true, coverageOverride: true },
       take: 20,
     });
     equipments = equipments
@@ -552,8 +560,11 @@ export async function findEquipmentAndClientByCode(
             ? specs.includeTechnicalService
             : null,
         contractSummary: eq.snapshot
-          ? describeSnapshotCoverage(eq.snapshot)
+          ? describeSnapshotCoverage(eq.snapshot, eq.coverageOverride)
           : null,
+        overrideSummary: eq.snapshot
+          ? null
+          : describeCoverageOverride(eq.coverageOverride),
         customer: resolvedCustomer
           ? {
               customerId: resolvedCustomer.id,

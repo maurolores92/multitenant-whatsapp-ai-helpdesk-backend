@@ -1,4 +1,14 @@
-import { ErpContractKind, ErpMachineSnapshot, Prisma } from '@prisma/client';
+import {
+  EquipmentCoverageOverride,
+  ErpContractKind,
+  ErpMachineSnapshot,
+  Prisma,
+} from '@prisma/client';
+import {
+  EffectiveCoverage,
+  isRentalContract,
+  resolveEffectiveCoverage,
+} from '../ai/ticket-category.policy';
 
 /** Teléfonos que el sync del ERP inventa cuando el cliente no tiene uno (ver normalizeErpPhone). */
 const PLACEHOLDER_PHONE_PREFIX = 'erp-sin-tel-';
@@ -32,8 +42,19 @@ export interface EquipmentContract {
   syncedAt: Date;
 }
 
+/** Excepción de cobertura cargada en WhatsApp IA (null en un ítem = según el ERP). */
+export interface EquipmentCoverageOverrideView {
+  includesTechnicalService: boolean | null;
+  includesParts: boolean | null;
+  includesToner: boolean | null;
+  note: string | null;
+  updatedAt: Date;
+}
+
 export interface CustomerEquipmentRow {
   id: string;
+  /** false: máquina del ERP sin equipo local todavía (no admite excepciones). */
+  isLocalEquipment: boolean;
   name: string;
   brand: string | null;
   model: string | null;
@@ -43,7 +64,53 @@ export interface CustomerEquipmentRow {
   address: string | null;
   location: string | null;
   contract: EquipmentContract | null;
+  /** Lo que cubre el equipo para la IA y la derivación: excepción si la hay, si no el contrato. */
+  coverage: EffectiveCoverage | null;
+  coverageOverride: EquipmentCoverageOverrideView | null;
 }
+
+const toOverrideView = (
+  override: EquipmentCoverageOverride | null | undefined,
+): EquipmentCoverageOverrideView | null =>
+  override
+    ? {
+        includesTechnicalService: override.includesTechnicalService,
+        includesParts: override.includesParts,
+        includesToner: override.includesToner,
+        note: override.note,
+        updatedAt: override.updatedAt,
+      }
+    : null;
+
+/** Clase del contrato: los alquilados que el ERP todavía informa como OTHER se muestran como RENTAL. */
+export const contractKindOf = (snapshot: {
+  contractKind: ErpContractKind;
+  contractTypeName: string | null;
+  contractTypeSlug?: string | null;
+}): ErpContractKind =>
+  snapshot.contractKind === ErpContractKind.OTHER &&
+  isRentalContract(snapshot.contractTypeName, snapshot.contractTypeSlug)
+    ? ErpContractKind.RENTAL
+    : snapshot.contractKind;
+
+/** Cobertura final del equipo: la excepción manda; sin snapshot ni excepción no se sabe. */
+export const toEffectiveCoverage = (
+  snapshot: ErpMachineSnapshot | null,
+  override: EquipmentCoverageOverride | null | undefined,
+): EffectiveCoverage | null => {
+  if (!snapshot && !override) return null;
+  return resolveEffectiveCoverage(
+    snapshot
+      ? { ...snapshot, contractKind: contractKindOf(snapshot) }
+      : {
+          contractKind: null,
+          includesTechnicalService: null,
+          includesParts: null,
+          includesToner: null,
+        },
+    override,
+  );
+};
 
 const asRecord = (value: unknown): Record<string, unknown> =>
   value && typeof value === 'object' && !Array.isArray(value)
@@ -76,7 +143,7 @@ export const toEquipmentContract = (
   snapshot: ErpMachineSnapshot,
 ): EquipmentContract => ({
   contractTypeName: snapshot.contractTypeName,
-  contractKind: snapshot.contractKind,
+  contractKind: contractKindOf(snapshot),
   includesTechnicalService: snapshot.includesTechnicalService,
   includesParts: snapshot.includesParts,
   includesToner: snapshot.includesToner,
@@ -96,10 +163,12 @@ export const toEquipmentRow = (equipment: {
   status: string;
   specifications: Prisma.JsonValue | null;
   snapshot: ErpMachineSnapshot | null;
+  coverageOverride?: EquipmentCoverageOverride | null;
 }): CustomerEquipmentRow => {
   const specs = asRecord(equipment.specifications);
   return {
     id: equipment.id,
+    isLocalEquipment: true,
     name: equipment.name,
     brand: equipment.brand,
     model: equipment.model,
@@ -111,6 +180,11 @@ export const toEquipmentRow = (equipment: {
     contract: equipment.snapshot
       ? toEquipmentContract(equipment.snapshot)
       : null,
+    coverage: toEffectiveCoverage(
+      equipment.snapshot,
+      equipment.coverageOverride,
+    ),
+    coverageOverride: toOverrideView(equipment.coverageOverride),
   };
 };
 
@@ -119,6 +193,7 @@ export const toSnapshotOnlyRow = (
   snapshot: ErpMachineSnapshot,
 ): CustomerEquipmentRow => ({
   id: snapshot.id,
+  isLocalEquipment: false,
   name:
     [snapshot.brand, snapshot.model].filter(Boolean).join(' ') ||
     `Equipo ERP #${snapshot.erpMachineId}`,
@@ -130,6 +205,8 @@ export const toSnapshotOnlyRow = (
   address: null,
   location: null,
   contract: toEquipmentContract(snapshot),
+  coverage: toEffectiveCoverage(snapshot, null),
+  coverageOverride: null,
 });
 
 /** Tipo de contrato del ERP (tipo de máquina) con su clase: "CLIENTE ABONADO 2" → SUBSCRIBER. */
@@ -149,7 +226,7 @@ export const distinctContractTypes = (
   for (const snapshot of snapshots) {
     const name = snapshot.contractTypeName?.trim();
     if (name && !byName.has(name)) {
-      byName.set(name, { name, kind: snapshot.contractKind });
+      byName.set(name, { name, kind: contractKindOf(snapshot) });
     }
   }
   return [...byName.values()].sort((a, b) => a.name.localeCompare(b.name));
@@ -157,13 +234,17 @@ export const distinctContractTypes = (
 
 /** Clases de contrato distintas de un cliente, en orden estable. */
 export const distinctContractKinds = (
-  snapshots: Array<{ contractKind: ErpContractKind }>,
+  snapshots: Array<{
+    contractKind: ErpContractKind;
+    contractTypeName: string | null;
+  }>,
 ): ErpContractKind[] => {
   const order: ErpContractKind[] = [
     ErpContractKind.SUBSCRIBER,
+    ErpContractKind.RENTAL,
     ErpContractKind.TYM,
     ErpContractKind.OTHER,
   ];
-  const present = new Set(snapshots.map((s) => s.contractKind));
+  const present = new Set(snapshots.map(contractKindOf));
   return order.filter((kind) => present.has(kind));
 };

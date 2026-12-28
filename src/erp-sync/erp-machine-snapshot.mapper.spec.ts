@@ -56,6 +56,38 @@ describe('mapErpMachineSnapshot', () => {
     });
   });
 
+  it('toma la clase RENTAL del ERP y reconoce al alquilado que llega como OTHER', () => {
+    expect(
+      mapErpMachineSnapshot({
+        ...row,
+        contractType: {
+          name: 'Alquilado 2',
+          slug: 'alquilado-2',
+          kind: 'RENTAL',
+        },
+      })?.contractKind,
+    ).toBe(ErpContractKind.RENTAL);
+    expect(
+      mapErpMachineSnapshot({
+        ...row,
+        contractType: {
+          name: 'Alquilado 1',
+          slug: 'alquilado-1',
+          kind: 'OTHER',
+        },
+      })?.contractKind,
+    ).toBe(ErpContractKind.RENTAL);
+  });
+
+  it('un tipo de facturación "ALQUILER" no es un alquilado', () => {
+    expect(
+      mapErpMachineSnapshot({
+        ...row,
+        contractType: { name: 'ALQUILER', slug: 'alquiler', kind: 'OTHER' },
+      })?.contractKind,
+    ).toBe(ErpContractKind.OTHER);
+  });
+
   it('deduce TyM del tipo si el ERP no informa kind', () => {
     expect(
       mapErpMachineSnapshot({

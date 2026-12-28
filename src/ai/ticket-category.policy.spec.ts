@@ -4,6 +4,7 @@ import {
   coverageFromEquipmentSpecs,
   coverageIncludes,
   isRentalContract,
+  resolveEffectiveCoverage,
   resolveTicketCategory,
 } from './ticket-category.policy';
 
@@ -210,6 +211,114 @@ describe('ticket-category.policy', () => {
           isUnregisteredCustomer: true,
         }),
       ).toBe(TicketCategory.TECHNICAL_SUPPORT);
+    });
+  });
+
+  describe('excepciones cargadas en WhatsApp IA', () => {
+    const tonerRequest = {
+      ticketReason: TicketReason.TONER_SUPPLIES,
+      requestedSupply: 'TONER' as const,
+      hasIdentifiedEquipment: true,
+    };
+
+    it('un TyM con el tóner regalado queda en Soporte Técnico', () => {
+      expect(
+        resolveTicketCategory({
+          ...tonerRequest,
+          equipmentCoverage: {
+            ...tym,
+            override: {
+              includesTechnicalService: null,
+              includesParts: null,
+              includesToner: true,
+            },
+          },
+        }),
+      ).toBe(TicketCategory.TECHNICAL_SUPPORT);
+    });
+
+    it('un Alquilado al que se le quitó el tóner va a Insumos', () => {
+      expect(
+        resolveTicketCategory({
+          ...tonerRequest,
+          equipmentCoverage: {
+            contractKind: ErpContractKind.RENTAL,
+            includesToner: true,
+            includesParts: true,
+            override: {
+              includesTechnicalService: null,
+              includesParts: null,
+              includesToner: false,
+            },
+          },
+        }),
+      ).toBe(TicketCategory.SUPPLIES);
+    });
+
+    it('un ítem sin excepción sigue lo que dice el ERP', () => {
+      const coverage: EquipmentCoverage = {
+        ...subscriberPaysToner,
+        override: {
+          includesTechnicalService: null,
+          includesParts: false,
+          includesToner: null,
+        },
+      };
+      expect(coverageIncludes(coverage, 'TONER')).toBe(false);
+      expect(coverageIncludes(coverage, 'PARTS')).toBe(false);
+    });
+  });
+
+  describe('resolveEffectiveCoverage', () => {
+    const erp = {
+      includesTechnicalService: false,
+      includesParts: false,
+      includesToner: false,
+    };
+
+    it('un alquilado incluye todo y un TyM nada, diga lo que diga el ERP', () => {
+      expect(
+        resolveEffectiveCoverage({
+          ...erp,
+          contractKind: ErpContractKind.RENTAL,
+        }),
+      ).toEqual({
+        technicalService: true,
+        parts: true,
+        toner: true,
+        hasOverride: false,
+      });
+      expect(
+        resolveEffectiveCoverage({
+          contractKind: ErpContractKind.TYM,
+          includesTechnicalService: true,
+          includesParts: true,
+          includesToner: true,
+        }),
+      ).toEqual({
+        technicalService: false,
+        parts: false,
+        toner: false,
+        hasOverride: false,
+      });
+    });
+
+    it('la excepción manda y se marca', () => {
+      expect(
+        resolveEffectiveCoverage(
+          { ...erp, contractKind: ErpContractKind.SUBSCRIBER },
+          {
+            includesTechnicalService: null,
+            includesParts: true,
+            includesToner: null,
+          },
+        ),
+      ).toEqual({
+        technicalService: false,
+        parts: true,
+        toner: false,
+        hasOverride: true,
+      });
     });
   });
 });

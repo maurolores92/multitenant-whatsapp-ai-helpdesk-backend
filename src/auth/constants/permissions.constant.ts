@@ -24,6 +24,7 @@ export const PERMISSIONS = {
   // Gestión de Equipos de Clientes
   VIEW_EQUIPMENT: 'VIEW_EQUIPMENT',
   MANAGE_EQUIPMENT: 'MANAGE_EQUIPMENT',
+  MANAGE_EQUIPMENT_COVERAGE: 'MANAGE_EQUIPMENT_COVERAGE',
 
   // Tickets y Soporte Técnico
   CREATE_TICKET: 'CREATE_TICKET',
@@ -144,6 +145,13 @@ export const PERMISSION_DEFINITIONS = [
     category: 'equipments',
   },
   {
+    code: PERMISSIONS.MANAGE_EQUIPMENT_COVERAGE,
+    name: 'Editar cobertura de equipos',
+    description:
+      'Permite cargar excepciones a lo que incluye un equipo (servicio técnico, repuestos, tóner) por encima de lo que dice el ERP',
+    category: 'equipments',
+  },
+  {
     code: PERMISSIONS.CREATE_TICKET,
     name: 'Crear Tickets / Órdenes',
     description: 'Permite abrir tickets de asistencia remota o física',
@@ -179,6 +187,7 @@ export const TECHNICAL_SERVICE_BUNDLE: PermissionCode[] = [
   PERMISSIONS.RESOLVE_CONVERSATION,
   PERMISSIONS.VIEW_EQUIPMENT,
   PERMISSIONS.MANAGE_EQUIPMENT,
+  PERMISSIONS.MANAGE_EQUIPMENT_COVERAGE,
   PERMISSIONS.CREATE_TICKET,
   PERMISSIONS.UPDATE_TICKET,
   PERMISSIONS.MANAGE_SUPPLIES_TICKETS,
@@ -214,6 +223,7 @@ export const MODULE_CONFIG_PERMISSIONS: PermissionCode[] = [
   PERMISSIONS.MANAGE_SUPPLIES_TICKETS,
   PERMISSIONS.MANAGE_TECHNICAL_WHATSAPP,
   PERMISSIONS.MANAGE_ERP_SYNC,
+  PERMISSIONS.MANAGE_EQUIPMENT_COVERAGE,
   PERMISSIONS.MANAGE_VIP_CONTACTS,
   PERMISSIONS.MANAGE_ACCOUNTING_WHATSAPP,
   PERMISSIONS.MANAGE_ACCOUNTING_OUTREACH,

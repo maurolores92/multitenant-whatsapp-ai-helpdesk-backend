@@ -5,9 +5,12 @@ import {
   Prisma,
   TicketStatus,
 } from '@prisma/client';
+import { AuditService } from '../audit/audit.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { ListErpCustomersDto } from './dto/list-erp-customers.dto';
+import { UpdateCoverageOverrideDto } from './dto/update-coverage-override.dto';
 import {
+  contractKindOf,
   displayPhone,
   distinctContractKinds,
   distinctContractTypes,
@@ -30,7 +33,10 @@ const ACTIVE_EQUIPMENT: Prisma.EquipmentWhereInput = {
 
 @Injectable()
 export class ErpCustomersService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly auditService: AuditService,
+  ) {}
 
   async list(tenantId: string, query: ListErpCustomersDto) {
     const page = query.page ?? 1;
@@ -92,7 +98,7 @@ export class ErpCustomersService {
   /** Todos los tipos de contrato que llegaron en la última sincronización, con cuántos equipos tiene cada uno. */
   async contractTypes(tenantId: string) {
     const groups = await this.prisma.erpMachineSnapshot.groupBy({
-      by: ['contractTypeName', 'contractKind'],
+      by: ['contractTypeName', 'contractKind', 'contractTypeSlug'],
       where: { tenantId, contractTypeName: { not: null } },
       _count: { _all: true },
     });
@@ -109,7 +115,7 @@ export class ErpCustomersService {
       else
         byName.set(name, {
           name,
-          kind: group.contractKind,
+          kind: contractKindOf(group),
           equipmentsCount: group._count._all,
         });
     }
@@ -123,7 +129,7 @@ export class ErpCustomersService {
         equipments: {
           where: ACTIVE_EQUIPMENT,
           orderBy: { name: 'asc' },
-          include: { snapshot: true },
+          include: { snapshot: true, coverageOverride: true },
         },
         machineSnapshots: { where: { equipmentId: null } },
         tickets: {
@@ -169,6 +175,78 @@ export class ErpCustomersService {
         equipmentName: ticket.equipment?.name ?? null,
       })),
     };
+  }
+
+  /**
+   * Carga, cambia o borra la excepción de cobertura de un equipo. Pisa lo que dice el ERP para
+   * decidir entre Soporte Técnico e Insumos y lo que lee la IA. Devuelve el equipo actualizado.
+   */
+  async updateCoverageOverride(
+    tenantId: string,
+    equipmentId: string,
+    dto: UpdateCoverageOverrideDto,
+    actorUserId: string,
+  ) {
+    const equipment = await this.prisma.equipment.findFirst({
+      where: { id: equipmentId, tenantId },
+      select: { id: true, name: true, coverageOverride: true },
+    });
+    if (!equipment) throw new NotFoundException('Equipo no encontrado');
+
+    const values = {
+      includesTechnicalService: dto.includesTechnicalService ?? null,
+      includesParts: dto.includesParts ?? null,
+      includesToner: dto.includesToner ?? null,
+    };
+    const note = dto.note?.trim() || null;
+    const isEmpty = Object.values(values).every((value) => value === null);
+
+    if (isEmpty) {
+      await this.prisma.equipmentCoverageOverride.deleteMany({
+        where: { tenantId, equipmentId },
+      });
+    } else {
+      await this.prisma.equipmentCoverageOverride.upsert({
+        where: { equipmentId },
+        create: {
+          tenantId,
+          equipmentId,
+          ...values,
+          note,
+          updatedById: actorUserId,
+        },
+        update: { ...values, note, updatedById: actorUserId },
+      });
+    }
+
+    const before = equipment.coverageOverride;
+    await this.auditService.log({
+      tenantId,
+      userId: actorUserId,
+      action: isEmpty
+        ? 'EQUIPMENT_COVERAGE_OVERRIDE_REMOVED'
+        : 'EQUIPMENT_COVERAGE_OVERRIDE_UPDATED',
+      entity: 'Equipment',
+      entityId: equipmentId,
+      payload: {
+        equipmentName: equipment.name,
+        before: before
+          ? {
+              includesTechnicalService: before.includesTechnicalService,
+              includesParts: before.includesParts,
+              includesToner: before.includesToner,
+              note: before.note,
+            }
+          : null,
+        after: isEmpty ? null : { ...values, note },
+      },
+    });
+
+    const updated = await this.prisma.equipment.findFirstOrThrow({
+      where: { id: equipmentId, tenantId },
+      include: { snapshot: true, coverageOverride: true },
+    });
+    return toEquipmentRow(updated);
   }
 
   private buildWhere(
