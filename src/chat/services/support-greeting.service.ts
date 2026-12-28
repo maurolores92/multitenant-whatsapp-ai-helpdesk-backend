@@ -5,7 +5,7 @@ import {
   forwardRef,
 } from '@nestjs/common';
 import { AgentArea, ConversationStatus, SenderType } from '@prisma/client';
-import { AiSupportService } from '../../ai/ai-support.service';
+import { AiReplySchedulerService } from '../../ai/services/ai-reply-scheduler.service';
 import { AuditService } from '../../audit/audit.service';
 import { ConversationEventsPublisher } from '../../notifications/conversation-events.publisher';
 import { PrismaService } from '../../prisma/prisma.service';
@@ -32,8 +32,8 @@ export class SupportGreetingService {
     private readonly auditService: AuditService,
     private readonly conversationEvents: ConversationEventsPublisher,
     private readonly metaCloudApi: MetaCloudApiService,
-    @Inject(forwardRef(() => AiSupportService))
-    private readonly aiSupportService: AiSupportService,
+    @Inject(forwardRef(() => AiReplySchedulerService))
+    private readonly aiReplies: AiReplySchedulerService,
     private readonly conversationQuery: ConversationQueryService,
   ) {}
 
@@ -69,7 +69,7 @@ export class SupportGreetingService {
       );
     }
 
-    this.aiSupportService.cancelPendingReply(conversationId);
+    await this.aiReplies.cancelPendingReply(conversationId);
 
     const message = await this.prisma.message.create({
       data: {

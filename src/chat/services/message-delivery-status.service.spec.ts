@@ -2,6 +2,10 @@ jest.mock('../../notifications/conversation-events.publisher', () => ({
   ConversationEventsPublisher: class {},
 }));
 
+jest.mock('../../ai/services/chat-review.service', () => ({
+  ChatReviewService: class {},
+}));
+
 import { MessageDeliveryStatusService } from './message-delivery-status.service';
 
 const buildService = (storedMessage: unknown) => {
@@ -15,13 +19,17 @@ const buildService = (storedMessage: unknown) => {
   const outreachFailures = {
     reportFailedDelivery: jest.fn().mockResolvedValue(false),
   };
+  const chatReview = {
+    reportUndelivered: jest.fn().mockResolvedValue(undefined),
+  };
   const service = new MessageDeliveryStatusService(
     prisma as any,
     conversationEvents as any,
     outreachFailures as any,
+    chatReview as any,
   );
 
-  return { service, prisma, conversationEvents, outreachFailures };
+  return { service, prisma, conversationEvents, outreachFailures, chatReview };
 };
 
 describe('MessageDeliveryStatusService', () => {
@@ -106,6 +114,30 @@ describe('MessageDeliveryStatusService', () => {
       'payment method',
     );
   });
+
+  it.each([
+    ['BOT', 1],
+    ['AGENT', 0],
+  ])(
+    'debe pedir la revisión del chat solo si no llegó un mensaje de la IA (%s)',
+    async (senderType, times) => {
+      const { service, chatReview } = buildService({
+        id: 'msg-1',
+        conversationId: 'conv-1',
+        deliveryStatus: 'SENT',
+        senderType,
+        content: '¿Cuál es el ID?',
+      });
+
+      await service.apply('tenant-1', {
+        whatsappMessageId: 'wamid.1',
+        status: 'FAILED',
+        error: 'número inválido',
+      });
+
+      expect(chatReview.reportUndelivered).toHaveBeenCalledTimes(times);
+    },
+  );
 
   it('no debe avisar a Contadores por un estado que no es fallido', async () => {
     const { service, outreachFailures } = buildService({

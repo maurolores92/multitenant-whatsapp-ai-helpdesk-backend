@@ -1,3 +1,4 @@
+import { describeBusinessHours } from './business-calendar';
 import {
   AiKnowledgeItem,
   AiRule,
@@ -22,6 +23,7 @@ import {
 import type { PrismaService } from '../prisma/prisma.service';
 import { buildBusinessScopePolicy } from './business-scope.policy';
 import { describeSnapshotCoverage } from './contract-coverage.context';
+import { extractEquipmentCodes } from './equipment-code.extractor';
 
 const RULE_CATEGORY_LABEL: Record<AiRuleCategory, string> = {
   TONE: 'Tono y Estilo',
@@ -155,6 +157,8 @@ export function buildCustomerConversationContext(params: {
     contractSummary?: string | null;
     customerCompanyName?: string | null;
     customerName?: string | null;
+    /** false = coincide con un número que escribió el cliente, pero no dijo que fuera el ID del equipo. */
+    isExplicit?: boolean;
     activeTickets?: Array<{
       ticketId: string;
       status: string;
@@ -166,6 +170,8 @@ export function buildCustomerConversationContext(params: {
   followUpContext?: string;
   /** Contratos de todos los equipos del cliente registrado (ver buildCustomerCoverageProfile). */
   customerCoverageProfile?: string | null;
+  /** Feriado de hoy, si la empresa lo cargó. */
+  holidayName?: string | null;
   recentMessages: Pick<Message, 'senderType' | 'content'>[];
   latestMessage: string;
 }): string {
@@ -212,7 +218,7 @@ export function buildCustomerConversationContext(params: {
               ? `, ${contractParts.filter(Boolean).join(', ')}`
               : '';
 
-            return `- [ID: ${eq.id}] ${eq.name} (N°/Cod. máquina: ${eq.internalCode || eq.externalCode || 'N/A'}, codClient: ${eq.codClient || eq.clientCode || 'N/A'}, Cliente dueño: ${eq.customerCompanyName || eq.customerName || 'N/A'}, Marca: ${eq.brand || 'N/A'}, Modelo: ${eq.model || 'N/A'}, S/N: ${eq.serialNumber || 'N/A'}${contractInfo})${openTicketsLine}`;
+            return `- [ID: ${eq.id}] ${eq.name} (N°/Cod. máquina: ${eq.internalCode || eq.externalCode || 'N/A'}, codClient: ${eq.codClient || eq.clientCode || 'N/A'}, Cliente dueño: ${eq.customerCompanyName || eq.customerName || 'N/A'}, Marca: ${eq.brand || 'N/A'}, Modelo: ${eq.model || 'N/A'}, S/N: ${eq.serialNumber || 'N/A'}${contractInfo})${eq.isExplicit === false ? ' [SIN CONFIRMAR]' : ''}${openTicketsLine}`;
           })
           .join('\n')
       : 'Pendiente: aún no se identificó el equipo. Solicita el ID/código/serie del equipo y usa la herramienta buscar_equipo_por_id.';
@@ -229,20 +235,6 @@ export function buildCustomerConversationContext(params: {
     .map((m) => `${senderLabel[m.senderType] || m.senderType}: ${m.content}`);
 
   const now = new Date();
-  const argDateParts = new Intl.DateTimeFormat('en-US', {
-    timeZone: 'America/Argentina/Buenos_Aires',
-    weekday: 'short',
-    hour: '2-digit',
-    minute: '2-digit',
-    hour12: false,
-  }).formatToParts(now);
-  const weekdayPart =
-    argDateParts.find((p) => p.type === 'weekday')?.value || '';
-  const hourNum = Number(
-    argDateParts.find((p) => p.type === 'hour')?.value ?? 12,
-  );
-  const isWeekday = !['Sat', 'Sun'].includes(weekdayPart);
-  const isBusinessHours = isWeekday && hourNum >= 8 && hourNum < 18;
   const formattedArgNow = new Intl.DateTimeFormat('es-AR', {
     timeZone: 'America/Argentina/Buenos_Aires',
     weekday: 'long',
@@ -259,12 +251,15 @@ export function buildCustomerConversationContext(params: {
     : `${customerName} (cliente aún no identificado por equipo; pedir ID/código del equipo)`;
 
   return [
-    `FECHA Y HORA ACTUAL (Argentina): ${formattedArgNow} hs — ${isBusinessHours ? 'EN HORARIO LABORAL (L-V 08:00 a 18:00 hs)' : 'FUERA DE HORARIO LABORAL'}`,
+    `FECHA Y HORA ACTUAL (Argentina): ${formattedArgNow} hs — ${describeBusinessHours(now, params.holidayName)}`,
     `CONTACTO EN CHAT: ${clientHeader}`,
     customerCoverageProfile
       ? `CONTRATOS DEL CLIENTE (todos sus equipos):\n${customerCoverageProfile}`
       : '',
     `EQUIPOS ASOCIADOS:\n${eqText}`,
+    equipments.some((eq) => eq.isExplicit === false)
+      ? 'Los equipos [SIN CONFIRMAR] solo coinciden con un número que escribió el cliente (puede ser una dirección, un modelo o un código): no los uses ni reveles sus datos hasta que el cliente confirme que ese número es el ID de su equipo.'
+      : '',
     followUpContext || '',
     historyLines.length > 0
       ? `HISTORIAL RECIENTE DE LA CONVERSACIÓN:\n${historyLines.join('\n')}`
@@ -273,37 +268,6 @@ export function buildCustomerConversationContext(params: {
   ]
     .filter(Boolean)
     .join('\n\n');
-}
-
-/**
- * Extrae respuesta limpia y payload JSON si la IA decidió derivar a ticket.
- */
-export function parseEscalationOutput(rawText: string): {
-  replyText: string;
-  escalationPayload: Record<string, any> | null;
-} {
-  if (!rawText.includes('ESCALATION_JSON:')) {
-    return { replyText: rawText.trim(), escalationPayload: null };
-  }
-
-  const [replyPart, rawJsonPart] = rawText.split('ESCALATION_JSON:');
-  const cleanJson = rawJsonPart
-    .replace(/^```json\s*/i, '')
-    .replace(/^```\s*/i, '')
-    .replace(/```$/i, '')
-    .trim();
-
-  try {
-    return {
-      replyText: replyPart.trim(),
-      escalationPayload: JSON.parse(cleanJson),
-    };
-  } catch {
-    return {
-      replyText: replyPart.trim() || rawText.trim(),
-      escalationPayload: null,
-    };
-  }
 }
 
 export const DEFAULT_GEMINI_MODEL = 'gemini-3.8-flash';
@@ -383,6 +347,21 @@ export const LOOKUP_EQUIPMENT_TOOL: FunctionDeclaration = {
     },
     required: ['codigoEquipo'],
   },
+};
+
+/**
+ * El ID numérico del ERP no lo ve el cliente: solo identifica a los equipos que no tienen N° visible
+ * (internalCode). Si lo tiene, el número que escribió el cliente es de otra cosa y no corresponde a ese equipo.
+ */
+const isReachableByErpId = (
+  equipment: Pick<Equipment, 'id' | 'serialNumber' | 'specifications'>,
+  code: string,
+): boolean => {
+  if (equipment.id === code) return true;
+  if (equipment.serialNumber?.toLowerCase() === code.toLowerCase()) return true;
+
+  const specs = equipment.specifications as Record<string, unknown> | null;
+  return !specs?.internalCode;
 };
 
 /**
@@ -493,8 +472,11 @@ export async function findEquipmentAndClientByCode(
         ],
       },
       include: { customer: true, snapshot: true },
-      take: 5,
+      take: 20,
     });
+    equipments = equipments
+      .filter((eq) => isReachableByErpId(eq, clean))
+      .slice(0, 5);
   }
 
   const matches = await Promise.all(
@@ -607,39 +589,35 @@ export async function prelookupEquipmentsFromTexts(
   tenantId: string,
   texts: string[],
 ) {
-  const joined = texts.filter(Boolean).join(' ');
-  const rawTokens = joined.match(/#?[A-Za-z0-9][A-Za-z0-9-]{2,15}/g) || [];
-
-  // Priorizar tokens numéricos o alfanuméricos con al menos un dígito (evitar palabras comunes)
-  const candidates = Array.from(
-    new Set(
-      rawTokens
-        .map((t) => t.replace(/^#/, '').trim())
-        .filter((t) => /\d/.test(t) && t.length >= 2 && t.length <= 15),
-    ),
-  ).slice(0, 4);
-
-  if (candidates.length === 0) {
-    return [];
-  }
+  const candidates = extractEquipmentCodes(texts);
+  if (candidates.length === 0) return [];
 
   const results = await Promise.all(
-    candidates.map((code) =>
-      findEquipmentAndClientByCode(prisma, tenantId, code),
-    ),
+    candidates.map(async ({ code, isExplicit }) => {
+      const { matches } = await findEquipmentAndClientByCode(
+        prisma,
+        tenantId,
+        code,
+      );
+      return matches.map((match) => ({ ...match, isExplicit }));
+    }),
   );
 
-  const byId = new Map<string, (typeof results)[number]['matches'][number]>();
-  for (const res of results) {
-    for (const match of res.matches) {
-      if (!byId.has(match.equipmentId)) {
-        byId.set(match.equipmentId, match);
-      }
-    }
+  const byId = new Map<string, (typeof results)[number][number]>();
+  for (const match of results.flat()) {
+    if (!byId.has(match.equipmentId)) byId.set(match.equipmentId, match);
   }
 
   return Array.from(byId.values()).slice(0, 5);
 }
+
+/** Equipo que el cliente identificó sin ambigüedad (undefined si solo hay números sueltos o varios equipos). */
+export const pickIdentifiedEquipment = <T extends { isExplicit: boolean }>(
+  matches: T[],
+): T | undefined => {
+  const explicit = matches.filter((match) => match.isExplicit);
+  return explicit.length === 1 ? explicit[0] : undefined;
+};
 
 export interface ImageInlineInput {
   data: string;
@@ -659,21 +637,22 @@ export function extractImagePartsFromMessages(
 ): ImageInlineInput[] {
   const parts: ImageInlineInput[] = [];
 
-  const pushDataUrl = (rawUrl?: string | null, fallbackMime = 'image/jpeg') => {
+  const pushDataUrl = (rawUrl?: string | null) => {
     if (!rawUrl) return;
-    const match = rawUrl.match(/^data:([^;]+);base64,(.+)$/);
+    // Audios, videos y documentos no se mandan como imagen
+    const match = rawUrl.match(/^data:(image\/[^;]+);base64,(.+)$/);
     if (match) {
-      parts.push({ mimeType: match[1] || fallbackMime, data: match[2] });
+      parts.push({ mimeType: match[1], data: match[2] });
     }
   };
 
   for (const m of messages) {
-    pushDataUrl(m.mediaUrl, m.mediaType || 'image/jpeg');
+    pushDataUrl(m.mediaUrl);
   }
 
   for (const extra of extraImages) {
     if (extra.dataUrl) {
-      pushDataUrl(extra.dataUrl, extra.mimeType || 'image/jpeg');
+      pushDataUrl(extra.dataUrl);
     } else if (extra.base64) {
       const cleaned = extra.base64.replace(/^data:[^;]+;base64,/, '').trim();
       if (cleaned) {

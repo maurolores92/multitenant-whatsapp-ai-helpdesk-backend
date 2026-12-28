@@ -11,6 +11,7 @@ import {
   UseGuards,
 } from '@nestjs/common';
 import type { Response } from 'express';
+import { AgentArea } from '@prisma/client';
 import { ConfigService } from '@nestjs/config';
 import { ChatService } from '../chat/chat.service';
 import { MetaCloudApiService } from './providers/meta-cloud-api.service';
@@ -28,6 +29,9 @@ import type {
   MetaWebhookChangeValue,
   MetaWebhookPayload,
 } from './interfaces/meta-webhook-payload.interface';
+
+const MISSING_FILE_NOTE =
+  '(archivo no disponible: supera los 5 MB o no se pudo descargar)';
 
 @Controller('whatsapp/webhook')
 export class WhatsAppWebhookController {
@@ -92,13 +96,14 @@ export class WhatsAppWebhookController {
         return res.status(HttpStatus.OK).send('EVENT_RECEIVED');
       }
 
+      let failedMessages = 0;
       for (const entry of body.entry ?? []) {
         for (const change of entry.changes ?? []) {
-          await this.processChange(change.value);
+          failedMessages += await this.processChange(change.value);
         }
       }
+      if (failedMessages > 0) return this.askMetaToRetry(res);
 
-      // Meta requiere respuesta 200 OK inmediata
       return res.status(HttpStatus.OK).send('EVENT_RECEIVED');
     } catch (error) {
       const err = error as Error;
@@ -106,20 +111,50 @@ export class WhatsAppWebhookController {
         `Error procesando webhook de Meta: ${err.message}`,
         err.stack,
       );
-      // Siempre retornamos 200 a Meta para evitar retries infinitos
-      return res.status(HttpStatus.OK).send('EVENT_RECEIVED');
+      return this.askMetaToRetry(res);
     }
   }
 
-  private async processChange(value: MetaWebhookChangeValue | undefined) {
-    if (!value || value.messaging_product !== 'whatsapp') return;
+  /**
+   * Algún mensaje no se pudo guardar: con un error, Meta reenvía el aviso (con esperas cada vez mayores). Los
+   * mensajes que sí se guardaron se descartan por su id, así que no se duplican.
+   */
+  private askMetaToRetry(res: Response) {
+    return res.status(HttpStatus.INTERNAL_SERVER_ERROR).send('RETRY');
+  }
+
+  /** Ejecuta el guardado de un mensaje sin frenar a los demás. Devuelve 1 si falló. */
+  private async countFailure(
+    messageId: string | undefined,
+    save: () => Promise<unknown>,
+  ): Promise<0 | 1> {
+    try {
+      await save();
+      return 0;
+    } catch (error) {
+      const err = error as Error;
+      this.logger.error(
+        `No se pudo guardar el mensaje ${messageId}: ${err.message}`,
+        err.stack,
+      );
+      return 1;
+    }
+  }
+
+  /** Devuelve cuántos mensajes no se pudieron guardar. */
+  private async processChange(
+    value: MetaWebhookChangeValue | undefined,
+  ): Promise<number> {
+    if (!value || value.messaging_product !== 'whatsapp') return 0;
 
     const phoneNumberId = value.metadata?.phone_number_id;
-    if (!phoneNumberId) return;
+    if (!phoneNumberId) return 0;
 
     // 1. Identificar la línea (agente) y su empresa; un número no registrado se descarta
     const line = await this.lineResolver.resolve(phoneNumberId);
-    if (!line) return;
+    if (!line) return 0;
+
+    let failedMessages = 0;
 
     const tenantId = line.tenant.id;
     const agentId = line.agent?.id;
@@ -130,10 +165,17 @@ export class WhatsAppWebhookController {
     // 2. Estados de entrega de nuestros mensajes (enviado / entregado / leído / fallido)
     for (const rawStatus of value.statuses ?? []) {
       const update = parseStatusUpdate(rawStatus);
-      if (update) await this.deliveryStatus.apply(tenantId, update);
+      if (!update) continue;
+      await this.deliveryStatus
+        .apply(tenantId, update)
+        .catch((err: Error) =>
+          this.logger.error(
+            `No se pudo aplicar el estado de entrega: ${err.message}`,
+          ),
+        );
     }
 
-    // 3. Mensajes entrantes (texto e imágenes; Contadores también documentos, audios y videos)
+    // 3. Mensajes entrantes (qué tipos se aceptan depende del módulo, ver inbound-message.mapper)
     for (const msg of value.messages ?? []) {
       const fromPhone = msg.from;
       if (!fromPhone || !msg.id) continue;
@@ -146,15 +188,24 @@ export class WhatsAppWebhookController {
         continue;
       }
 
-      await this.chatService.handleIncomingCustomerMessage({
-        tenantId,
-        agentId,
-        fromPhone,
-        customerName: contactName(fromPhone),
-        text: mapped.text,
-        whatsappMessageId: msg.id,
-        ...(await this.resolveMediaFields(tenantId, agentId, mapped)),
-      });
+      const whatsappMessageId = msg.id;
+      failedMessages += await this.countFailure(whatsappMessageId, async () =>
+        this.chatService.handleIncomingCustomerMessage({
+          tenantId,
+          agentId,
+          fromPhone,
+          customerName: contactName(fromPhone),
+          text: mapped.text,
+          whatsappMessageId,
+          ...(mapped.expectsReply === false ? { expectsReply: false } : {}),
+          ...(await this.resolveMediaFields(
+            tenantId,
+            agentId,
+            mapped,
+            line.agent?.area,
+          )),
+        }),
+      );
     }
 
     // 4. Coexistencia (`smb_message_echoes`): mensajes enviados manualmente desde WhatsApp Business App
@@ -177,23 +228,33 @@ export class WhatsAppWebhookController {
         continue;
       }
 
-      await this.chatService.handleOutgoingEchoMessage({
-        tenantId,
-        agentId,
-        toPhone,
-        customerName: contactName(toPhone),
-        text: mapped.text,
-        whatsappMessageId: echo.id,
-        ...(await this.resolveMediaFields(tenantId, agentId, mapped)),
-      });
+      failedMessages += await this.countFailure(echo.id, async () =>
+        this.chatService.handleOutgoingEchoMessage({
+          tenantId,
+          agentId,
+          toPhone,
+          customerName: contactName(toPhone),
+          text: mapped.text,
+          whatsappMessageId: echo.id,
+          ...(await this.resolveMediaFields(
+            tenantId,
+            agentId,
+            mapped,
+            line.agent?.area,
+          )),
+        }),
+      );
     }
+
+    return failedMessages;
   }
 
   private async resolveMediaFields(
     tenantId: string,
     agentId: string | undefined,
     mapped: MappedInboundMessage,
-  ): Promise<{ mediaUrl?: string; mediaType?: string }> {
+    area?: AgentArea | null,
+  ): Promise<{ text?: string; mediaUrl?: string; mediaType?: string }> {
     if (!mapped.media) return {};
 
     const downloaded = await this.metaCloudApiService.downloadMedia({
@@ -203,7 +264,11 @@ export class WhatsAppWebhookController {
       fallbackMimeType: mapped.media.fallbackMimeType,
     });
 
+    // Contadores interpreta el texto del mensaje: ahí no se le agrega la aclaración
+    const isMissing = !downloaded && area !== AgentArea.ACCOUNTING;
+
     return {
+      ...(isMissing ? { text: `${mapped.text} ${MISSING_FILE_NOTE}` } : {}),
       mediaUrl: downloaded?.dataUrl,
       mediaType: downloaded?.mimeType || mapped.media.fallbackMimeType,
     };

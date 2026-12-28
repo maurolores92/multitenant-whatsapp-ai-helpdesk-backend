@@ -12,6 +12,7 @@ import { TicketsService } from './tickets.service';
 import { UpdateTicketDto } from './dto/update-ticket.dto';
 import { NotifyServiceOrderDto } from './dto/notify-service-order.dto';
 import { ServiceOrderNoticeService } from './services/service-order-notice.service';
+import { TicketCategoryService } from './services/ticket-category.service';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { PermissionsGuard } from '../auth/guards/permissions.guard';
 import { AreaGuard } from '../auth/guards/area.guard';
@@ -37,6 +38,7 @@ export class TicketsController {
   constructor(
     private readonly ticketsService: TicketsService,
     private readonly serviceOrderNotice: ServiceOrderNoticeService,
+    private readonly ticketCategory: TicketCategoryService,
   ) {}
 
   @RequirePermissions(PERMISSIONS.ACCESS_TECHNICAL_SERVICE)
@@ -90,6 +92,21 @@ export class TicketsController {
     );
   }
 
+  @RequirePermissions(PERMISSIONS.MANAGE_SUPPLIES_TICKETS)
+  @Patch('supplies/:id/move-to-support')
+  async moveToSupport(
+    @CurrentTenant() tenantId: string,
+    @CurrentUser('id') actorUserId: string,
+    @Param('id') ticketId: string,
+  ) {
+    return this.ticketCategory.move({
+      tenantId,
+      ticketId,
+      from: TicketCategory.SUPPLIES,
+      actorUserId,
+    });
+  }
+
   @RequirePermissions(PERMISSIONS.ACCESS_TECHNICAL_SERVICE)
   @Get()
   async getTickets(
@@ -139,6 +156,21 @@ export class TicketsController {
       actorUserId,
       TicketCategory.TECHNICAL_SUPPORT,
     );
+  }
+
+  @RequirePermissions(PERMISSIONS.UPDATE_TICKET)
+  @Patch(':id/move-to-supplies')
+  async moveToSupplies(
+    @CurrentTenant() tenantId: string,
+    @CurrentUser('id') actorUserId: string,
+    @Param('id') ticketId: string,
+  ) {
+    return this.ticketCategory.move({
+      tenantId,
+      ticketId,
+      from: TicketCategory.TECHNICAL_SUPPORT,
+      actorUserId,
+    });
   }
 
   @RequirePermissions(PERMISSIONS.UPDATE_TICKET)

@@ -47,6 +47,7 @@ describe('AiTicketEscalationService', () => {
       },
       ticket: {
         findFirst: jest.fn().mockResolvedValue(null),
+        findMany: jest.fn().mockResolvedValue([]),
         create: jest.fn((args: { data: object }) =>
           Promise.resolve({ id: 'ticket-0001', ...args.data }),
         ),
@@ -179,7 +180,7 @@ describe('AiTicketEscalationService', () => {
       equipmentId: null,
       reportedEquipment: null,
     } as Ticket;
-    prisma.ticket.findFirst.mockResolvedValue(openTicket);
+    prisma.ticket.findMany.mockResolvedValue([openTicket]);
 
     await service.escalate({
       tenantId: 'tenant-1',
@@ -198,6 +199,65 @@ describe('AiTicketEscalationService', () => {
     expect(prisma.ticket.update).toHaveBeenCalledWith({
       where: { id: 'ticket-0001' },
       data: expect.objectContaining({ reportedEquipment: 'HP M428' }),
+    });
+  });
+
+  describe('con un ticket abierto en el mismo chat', () => {
+    const openTicket = {
+      id: 'ticket-0001',
+      category: TicketCategory.TECHNICAL_SUPPORT,
+      reason: TicketReason.MECHANICAL_FAILURE,
+      equipmentId: null,
+    } as Ticket;
+    const escalate = async (data: Partial<EscalationPayloadData>) => {
+      const { prisma, service } = buildService({
+        name: 'Copias SA',
+        externalCode: 'C-0012',
+      });
+      prisma.ticket.findMany.mockResolvedValue([openTicket]);
+      await service.escalate({
+        tenantId: 'tenant-1',
+        conversationId: 'conv-1',
+        customerId: 'erp-1',
+        data: { ...baseData, ...data },
+      });
+      return prisma;
+    };
+
+    it('debe crear otro ticket si el problema es distinto', async () => {
+      const prisma = await escalate({
+        ticketReason: TicketReason.CALIBRATION_SOFTWARE,
+      });
+
+      expect(prisma.ticket.create).toHaveBeenCalledTimes(1);
+    });
+
+    it('debe agregar una nota si es el mismo motivo', async () => {
+      const prisma = await escalate({});
+
+      expect(prisma.ticket.create).not.toHaveBeenCalled();
+    });
+
+    it('debe completar equipo y cliente cuando el ID llega después', async () => {
+      const prisma = await escalate({ equipmentId: 'eq-1' });
+
+      expect(prisma.ticket.create).not.toHaveBeenCalled();
+      expect(prisma.ticket.update).toHaveBeenCalledWith({
+        where: { id: 'ticket-0001' },
+        data: expect.objectContaining({
+          equipmentId: 'eq-1',
+          customerId: 'erp-1',
+        }),
+      });
+    });
+
+    it('debe sumar ahí la revisión de un chat, sea cual sea el motivo', async () => {
+      const prisma = await escalate({
+        isChatReview: true,
+        ticketReason: TicketReason.OTHER,
+      });
+
+      expect(prisma.ticket.create).not.toHaveBeenCalled();
     });
   });
 

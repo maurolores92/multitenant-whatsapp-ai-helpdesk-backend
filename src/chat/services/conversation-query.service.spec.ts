@@ -75,6 +75,43 @@ describe('ConversationQueryService', () => {
     });
   });
 
+  describe('getConversationMessages', () => {
+    const areas = [AgentArea.TECHNICAL_SERVICE];
+
+    it('debe devolver los últimos 100 mensajes, del más viejo al más nuevo', async () => {
+      const { prisma, service } = buildService();
+      prisma.conversation.findFirst.mockResolvedValue({ id: 'conv-1' });
+      prisma.message.findMany.mockResolvedValue([{ id: 'm-2' }, { id: 'm-1' }]);
+
+      const result = await service.getConversationMessages(
+        'tenant-1',
+        'conv-1',
+        areas,
+      );
+
+      expect(result.map((message) => message.id)).toEqual(['m-1', 'm-2']);
+      expect(prisma.message.findMany).toHaveBeenCalledWith(
+        expect.objectContaining({
+          take: 100,
+          orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+        }),
+      );
+    });
+
+    it('debe traer los anteriores al mensaje indicado', async () => {
+      const { prisma, service } = buildService();
+      prisma.conversation.findFirst.mockResolvedValue({ id: 'conv-1' });
+
+      await service.getConversationMessages('tenant-1', 'conv-1', areas, {
+        before: 'm-1',
+      });
+
+      expect(prisma.message.findMany).toHaveBeenCalledWith(
+        expect.objectContaining({ cursor: { id: 'm-1' }, skip: 1, take: 100 }),
+      );
+    });
+  });
+
   describe('markAsRead', () => {
     it('debe guardar quién leyó la conversación y cuándo', async () => {
       const { prisma, service } = buildService();

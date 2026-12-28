@@ -7,6 +7,9 @@ import {
   resolveRecordArea,
 } from '../../auth/area-access.helper';
 
+/** Tamaño de página del historial. La pantalla de chat usa el mismo valor para saber si hay más. */
+const MESSAGES_PAGE_SIZE = 100;
+
 const LATEST_TICKET_SELECT = {
   take: 1,
   orderBy: { createdAt: 'desc' as const },
@@ -173,23 +176,32 @@ export class ConversationQueryService {
     return { ...updated, area: conversation.area };
   }
 
-  /** Historial de mensajes de una conversación accesible para el usuario. */
+  /**
+   * Últimos mensajes de una conversación accesible para el usuario, del más viejo al más nuevo. Con `before`
+   * (id de un mensaje) devuelve los anteriores a ese, para recorrer el historial hacia atrás.
+   */
   async getConversationMessages(
     tenantId: string,
     conversationId: string,
     areas: AgentArea[],
-    limit = 100,
+    options: { limit?: number; before?: string } = {},
   ) {
     await this.findAccessibleConversation(tenantId, conversationId, areas);
 
-    return this.prisma.message.findMany({
+    const { limit, before } = options;
+    const latestFirst = await this.prisma.message.findMany({
       where: { conversationId },
       include: {
         senderUser: { select: { id: true, name: true, role: true } },
       },
-      orderBy: { createdAt: 'asc' },
-      take: limit,
+      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+      ...(before ? { cursor: { id: before }, skip: 1 } : {}),
+      take: Math.min(
+        limit && limit > 0 ? Math.floor(limit) : MESSAGES_PAGE_SIZE,
+        MESSAGES_PAGE_SIZE,
+      ),
     });
+    return latestFirst.reverse();
   }
 
   /** Include estándar para devolver una conversación actualizada a la consola de chat. */

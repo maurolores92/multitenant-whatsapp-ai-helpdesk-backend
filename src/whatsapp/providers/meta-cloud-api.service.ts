@@ -7,6 +7,7 @@ import {
   IWhatsAppProvider,
   SendMessageResult,
 } from '../interfaces/whatsapp-provider.interface';
+import { classifySendFailure } from '../send-failure.policy';
 import {
   SANDBOX_NOT_ALLOWED_ERROR_CODE,
   toSandboxAllowedListPhone,
@@ -216,7 +217,15 @@ export class MetaCloudApiService implements IWhatsAppProvider {
         `[Meta Cloud API] Mensaje a ${normalizedPhone} no enviado: ${metaError}`,
       );
 
-      return { status: 'FAILED', error: String(metaError) };
+      const failureKind = classifySendFailure(error);
+      return {
+        status: 'FAILED',
+        failureKind,
+        error:
+          failureKind === 'UNCERTAIN'
+            ? `WhatsApp no confirmó el envío, puede que el cliente lo haya recibido (${metaError})`
+            : String(metaError),
+      };
     }
   }
 

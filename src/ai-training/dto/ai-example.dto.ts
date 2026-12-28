@@ -49,6 +49,11 @@ export class SimulateAiDto {
   @IsOptional()
   imageMimeType?: string;
 
+  /** Probar como un contacto real, con sus casos previos (Soporte Técnico). */
+  @IsString()
+  @IsOptional()
+  contactPhone?: string;
+
   @IsArray()
   @ValidateNested({ each: true })
   @Type(() => SimulateMessageItemDto)

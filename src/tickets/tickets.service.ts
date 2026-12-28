@@ -1,8 +1,8 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
 import { AuditService } from '../audit/audit.service';
-import { NotificationsService } from '../notifications/notifications.service';
 import {
+  Prisma,
   TicketCategory,
   TicketStatus,
   ServiceType,
@@ -11,6 +11,8 @@ import {
   TicketReason,
 } from '@prisma/client';
 import { UpdateTicketDto } from './dto/update-ticket.dto';
+import { CLOSED_TICKET_STATUSES } from './ticket-status.constant';
+import { TicketConversationCloserService } from './services/ticket-conversation-closer.service';
 import { TECHNICAL_TICKETS_FILTER } from './technical-tickets.filter';
 
 /**
@@ -32,7 +34,7 @@ export class TicketsService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly auditService: AuditService,
-    private readonly notificationsService: NotificationsService,
+    private readonly conversationCloser: TicketConversationCloserService,
   ) {}
 
   /**
@@ -65,7 +67,8 @@ export class TicketsService {
   }
 
   /**
-   * Obtiene los tickets/órdenes de la empresa filtrados por categoría (Soporte Técnico o Insumos)
+   * Tickets de la empresa de una categoría (Soporte Técnico o Insumos): todos los abiertos y los cerrados más
+   * recientes. `limit` solo recorta los cerrados: un ticket abierto nunca desaparece del listado.
    */
   async getTenantTickets(params: {
     tenantId: string;
@@ -86,12 +89,11 @@ export class TicketsService {
       limit = 100,
     } = params;
 
-    return this.prisma.ticket.findMany({
+    const query = {
       where: {
         tenantId,
         ...TECHNICAL_TICKETS_FILTER,
         category,
-        ...(status ? { status } : {}),
         ...(serviceType ? { serviceType } : {}),
         ...(reason ? { reason } : {}),
         ...(source ? { source } : {}),
@@ -100,16 +102,31 @@ export class TicketsService {
         customer: true,
         equipment: true,
         problemType: true,
-        conversation: {
-          select: {
-            id: true,
-            status: true,
-          },
-        },
+        conversation: { select: { id: true, status: true } },
       },
-      orderBy: { createdAt: 'desc' },
-      take: limit,
-    });
+    } satisfies Prisma.TicketFindManyArgs;
+    const matchesStatus = status ? [{ status }] : [];
+
+    const [open, closed] = await Promise.all([
+      this.prisma.ticket.findMany({
+        ...query,
+        where: {
+          ...query.where,
+          AND: [{ status: { notIn: CLOSED_TICKET_STATUSES } }, ...matchesStatus],
+        },
+      }),
+      this.prisma.ticket.findMany({
+        ...query,
+        where: {
+          ...query.where,
+          AND: [{ status: { in: CLOSED_TICKET_STATUSES } }, ...matchesStatus],
+        },
+        orderBy: { updatedAt: 'desc' },
+        take: limit,
+      }),
+    ]);
+
+    return [...open, ...closed].sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime());
   }
 
   /**
@@ -216,6 +233,13 @@ export class TicketsService {
       entity: 'Ticket',
       entityId: id,
       payload: dto,
+    });
+    await this.conversationCloser.closeIfNoOpenTickets({
+      tenantId,
+      conversationId: current.conversationId,
+      previousStatus: current.status,
+      nextStatus: dto.status,
+      actorUserId,
     });
 
     return updated;

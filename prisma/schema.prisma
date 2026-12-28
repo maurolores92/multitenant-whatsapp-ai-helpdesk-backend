@@ -174,6 +174,7 @@ model Tenant {
   accountingCounterReadings AccountingCounterReading[]
   vipContacts               VipContact[]
   aiSavingsSettings         AiSavingsSettings?
+  companyHolidays           CompanyHoliday[]
 
   @@map("tenants")
 }
@@ -437,6 +438,12 @@ model Conversation {
 
   lastMessageAt DateTime  @default(now())
   resolvedAt    DateTime? // Cuándo se marcó resuelta (null: abierta, o resuelta antes de registrar este dato)
+
+  // Respuesta de la IA pendiente: cuándo hay que enviarla (null = ninguna) y cuántas veces falló.
+  // Se guarda para retomarla si el servidor se reinicia antes de enviarla.
+  aiReplyDueAt    DateTime?
+  aiReplyAttempts Int       @default(0)
+
   createdAt     DateTime  @default(now())
   updatedAt     DateTime  @updatedAt
 
@@ -446,6 +453,7 @@ model Conversation {
   @@index([tenantId, status])
   @@index([tenantId, customerId])
   @@index([tenantId, agentId, status])
+  @@index([aiReplyDueAt])
   @@map("conversations")
 }
 
@@ -773,6 +781,21 @@ model VipContact {
 
   @@unique([tenantId, phone])
   @@map("vip_contacts")
+}
+
+/// Feriados cargados por la empresa: esos días la IA informa que no hay atención.
+model CompanyHoliday {
+  id       String @id @default(uuid())
+  tenantId String
+  tenant   Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  date String // Día del calendario argentino, "aaaa-mm-dd"
+  name String
+
+  createdAt DateTime @default(now())
+
+  @@unique([tenantId, date])
+  @@map("company_holidays")
 }
 
 // ----------------------------------------------------

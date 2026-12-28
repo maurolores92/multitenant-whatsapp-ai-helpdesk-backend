@@ -1,4 +1,6 @@
 import { AgentArea } from '@prisma/client';
+import { usesTechnicalSupportTools } from '../ai/technical-support-tools.policy';
+import { AUDIO_PLACEHOLDER } from '../ai/audio-message';
 
 /** Mensaje entrante de Meta Cloud API (solo los campos que usamos). */
 export interface MetaInboundMessage {
@@ -9,6 +11,23 @@ export interface MetaInboundMessage {
   audio?: MetaInboundMedia;
   video?: MetaInboundMedia;
   sticker?: MetaInboundMedia;
+  location?: {
+    latitude?: number;
+    longitude?: number;
+    name?: string;
+    address?: string;
+  };
+  contacts?: Array<{
+    name?: { formatted_name?: string };
+    phones?: Array<{ phone?: string }>;
+  }>;
+  /** Botón de una plantilla. */
+  button?: { text?: string };
+  /** Botón o lista de un mensaje interactivo. */
+  interactive?: {
+    button_reply?: { title?: string };
+    list_reply?: { title?: string };
+  };
 }
 
 interface MetaInboundMedia {
@@ -20,6 +39,8 @@ interface MetaInboundMedia {
 export interface MappedInboundMessage {
   text: string;
   media?: { id: string; fallbackMimeType: string };
+  /** false: se guarda para el operador, pero la IA no lo contesta (ej. un sticker). */
+  expectsReply?: boolean;
 }
 
 const withMedia = (
@@ -35,7 +56,7 @@ const withMedia = (
 
 /**
  * Traduce los tipos multimedia extendidos (documentos, audios, videos, stickers).
- * Para mensajes entrantes solo los usa Contadores; para ecos de Coexistencia se aceptan en cualquier área.
+ * Los usan Soporte Técnico y Contadores; para ecos de Coexistencia se aceptan en cualquier área.
  */
 const mapExtendedMediaMessage = (
   msg: MetaInboundMessage,
@@ -50,7 +71,9 @@ const mapExtendedMediaMessage = (
     }
     case 'audio':
       return withMedia(
-        `[Audio enviado ${originLabel}]`,
+        originLabel === 'por el cliente'
+          ? AUDIO_PLACEHOLDER
+          : `[Audio enviado ${originLabel}]`,
         msg.audio,
         'audio/ogg',
       );
@@ -89,9 +112,59 @@ const mapCoreMessage = (
   return null;
 };
 
+const describeLocation = ({
+  name,
+  address,
+  latitude,
+  longitude,
+}: NonNullable<MetaInboundMessage['location']>) => {
+  const place = [name, address].filter(Boolean).join(', ');
+  const map =
+    latitude !== undefined && longitude !== undefined
+      ? `https://maps.google.com/?q=${latitude},${longitude}`
+      : '';
+  return `[Ubicación enviada por el cliente] ${[place, map].filter(Boolean).join(' ')}`.trim();
+};
+
+const describeContacts = (
+  contacts: NonNullable<MetaInboundMessage['contacts']>,
+) =>
+  `[Contacto enviado por el cliente] ${contacts
+    .map(({ name, phones }) =>
+      [name?.formatted_name, phones?.[0]?.phone].filter(Boolean).join(' '),
+    )
+    .join(', ')}`.trim();
+
+/** Mensajes sin archivo que Soporte Técnico guarda como texto. */
+const mapTechnicalMessage = (
+  msg: MetaInboundMessage,
+): MappedInboundMessage | null => {
+  switch (msg.type) {
+    case 'location':
+      return msg.location ? { text: describeLocation(msg.location) } : null;
+    case 'contacts':
+      return msg.contacts ? { text: describeContacts(msg.contacts) } : null;
+    case 'button':
+      return msg.button?.text ? { text: msg.button.text } : null;
+    case 'interactive': {
+      const title =
+        msg.interactive?.button_reply?.title ??
+        msg.interactive?.list_reply?.title;
+      return title ? { text: title } : null;
+    }
+    case 'unsupported':
+      return {
+        text: '[El cliente envió un tipo de mensaje que WhatsApp no comparte con el sistema]',
+        expectsReply: false,
+      };
+    default:
+      return null;
+  }
+};
+
 /**
  * Traduce un mensaje entrante de Meta al formato del chat. Devuelve null si el tipo no se procesa
- * (ej. reacciones o ubicaciones), que se ignoran como hasta ahora.
+ * (ej. reacciones). Los módulos distintos de Soporte Técnico y Contadores solo reciben texto e imágenes.
  */
 export const mapInboundMessage = (
   msg: MetaInboundMessage,
@@ -100,9 +173,14 @@ export const mapInboundMessage = (
   const core = mapCoreMessage(msg, 'por el cliente');
   if (core) return core;
 
-  return area === AgentArea.ACCOUNTING
-    ? mapExtendedMediaMessage(msg, 'por el cliente')
-    : null;
+  if (area === AgentArea.ACCOUNTING) {
+    return mapExtendedMediaMessage(msg, 'por el cliente');
+  }
+  if (!usesTechnicalSupportTools(area)) return null;
+
+  const media = mapExtendedMediaMessage(msg, 'por el cliente');
+  if (media && msg.type === 'sticker') return { ...media, expectsReply: false };
+  return media ?? mapTechnicalMessage(msg);
 };
 
 /**

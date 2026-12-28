@@ -7,6 +7,6 @@ import { VipConversationHandoffService } from './services/vip-conversation-hando
 @Module({
   controllers: [VipContactsController],
   providers: [VipContactsService, VipConversationHandoffService],
-  exports: [VipConversationHandoffService],
+  exports: [VipConversationHandoffService, VipContactsService],
 })
 export class VipContactsModule {}

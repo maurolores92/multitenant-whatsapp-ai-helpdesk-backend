@@ -11,6 +11,7 @@ import {
   ForbiddenException,
 } from '@nestjs/common';
 import { AiTrainingService } from './ai-training.service';
+import { AiSimulatorService } from './services/ai-simulator.service';
 import { UpdateAiConfigDto } from './dto/update-ai-config.dto';
 import { CreateAiRuleDto, UpdateAiRuleDto } from './dto/ai-rule.dto';
 import {
@@ -26,7 +27,10 @@ import { AgentArea, Role } from '@prisma/client';
 @Controller('tenants/:tenantId/ai-training')
 @UseGuards(JwtAuthGuard, AiTrainingPermissionGuard)
 export class AiTrainingController {
-  constructor(private readonly aiTrainingService: AiTrainingService) {}
+  constructor(
+    private readonly aiTrainingService: AiTrainingService,
+    private readonly simulator: AiSimulatorService,
+  ) {}
 
   private assertTenantAccess(tenantId: string, user: any) {
     if (user.role !== Role.SUPER_ADMIN && user.tenantId !== tenantId) {
@@ -218,15 +222,6 @@ export class AiTrainingController {
     @Query('area') area?: AgentArea,
   ) {
     this.assertTenantAccess(tenantId, user);
-    return this.aiTrainingService.simulate(
-      tenantId,
-      dto.message || '',
-      { agentId, area },
-      dto.history,
-      {
-        imageBase64: dto.imageBase64,
-        imageMimeType: dto.imageMimeType,
-      },
-    );
+    return this.simulator.simulate(tenantId, { agentId, area }, dto);
   }
 }

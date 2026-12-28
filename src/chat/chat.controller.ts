@@ -54,13 +54,14 @@ export class ChatController {
     @CurrentTenant() tenantId: string,
     @ChatAreas(PERMISSIONS.READ_CHATS) areas: AgentArea[],
     @Param('id') conversationId: string,
-    @Query('limit') limit?: number,
+    @Query('limit') limit?: string,
+    @Query('before') before?: string,
   ) {
     return this.conversationQuery.getConversationMessages(
       tenantId,
       conversationId,
       areas,
-      limit ? Number(limit) : 100,
+      { limit: limit ? Number(limit) : undefined, before },
     );
   }
 

@@ -6,6 +6,7 @@ import { WhatsAppWebhookController } from './whatsapp-webhook.controller';
 import { WebhookLineResolver } from './services/webhook-line.resolver';
 import { ChatService } from '../chat/chat.service';
 import { MetaCloudApiService } from './providers/meta-cloud-api.service';
+import type { MetaWebhookPayload } from './interfaces/meta-webhook-payload.interface';
 import { MessageDeliveryStatusService } from '../chat/services/message-delivery-status.service';
 
 const VERIFY_TOKEN = 'token-de-verificacion';
@@ -63,6 +64,86 @@ describe('WhatsAppWebhookController', () => {
       send,
     };
   };
+
+  describe('mensajes que no se pueden guardar', () => {
+    const bodyWith = (value: object) =>
+      ({
+        object: 'whatsapp_business_account',
+        entry: [
+          {
+            changes: [
+              {
+                value: {
+                  messaging_product: 'whatsapp',
+                  metadata: { phone_number_id: 'line-1' },
+                  ...value,
+                },
+              },
+            ],
+          },
+        ],
+      }) as unknown as MetaWebhookPayload;
+    const text = (id: string) => ({
+      id,
+      from: '5492266000001',
+      type: 'text',
+      text: { body: id },
+    });
+
+    it('debe pedirle a Meta que reenvíe, sin frenar los demás mensajes', async () => {
+      const { controller, chatService, res, status } = buildController();
+      chatService.handleIncomingCustomerMessage
+        .mockRejectedValueOnce(new Error('base caída'))
+        .mockResolvedValue({});
+
+      await controller.handleWebhookEvent(
+        bodyWith({ messages: [text('m-1'), text('m-2')] }),
+        res,
+      );
+
+      expect(chatService.handleIncomingCustomerMessage).toHaveBeenCalledTimes(
+        2,
+      );
+      expect(status).toHaveBeenCalledWith(500);
+    });
+
+    it('debe confirmar la recepción cuando se guardaron todos', async () => {
+      const { controller, res, status } = buildController();
+
+      await controller.handleWebhookEvent(
+        bodyWith({ messages: [text('m-1')] }),
+        res,
+      );
+
+      expect(status).toHaveBeenCalledWith(200);
+    });
+
+    it('debe guardar igual un archivo que no se pudo descargar, con la aclaración', async () => {
+      const { controller, chatService, metaCloudApiService, res } =
+        buildController();
+      metaCloudApiService.downloadMedia.mockResolvedValue(null);
+
+      await controller.handleWebhookEvent(
+        bodyWith({
+          messages: [
+            {
+              id: 'm-1',
+              from: '5492266000001',
+              type: 'video',
+              video: { id: 'v-1' },
+            },
+          ],
+        }),
+        res,
+      );
+
+      expect(chatService.handleIncomingCustomerMessage).toHaveBeenCalledWith(
+        expect.objectContaining({
+          text: expect.stringContaining('archivo no disponible') as string,
+        }),
+      );
+    });
+  });
 
   it('debe responder el challenge cuando Meta verifica con el token configurado', () => {
     const { controller, res, send } = buildController();

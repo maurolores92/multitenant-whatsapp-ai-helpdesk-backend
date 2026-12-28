@@ -1,5 +1,5 @@
 import { AgentArea } from '@prisma/client';
-import { AiSupportService } from '../../ai/ai-support.service';
+import { AiReplySchedulerService } from '../../ai/services/ai-reply-scheduler.service';
 import { AuditService } from '../../audit/audit.service';
 import { ConversationEventsPublisher } from '../../notifications/conversation-events.publisher';
 import { PrismaService } from '../../prisma/prisma.service';
@@ -8,8 +8,8 @@ import { SUPPORT_GREETING_TEMPLATE } from '../support-greeting.template';
 import { ConversationQueryService } from './conversation-query.service';
 import { SupportGreetingService } from './support-greeting.service';
 
-jest.mock('../../ai/ai-support.service', () => ({
-  AiSupportService: class {},
+jest.mock('../../ai/services/ai-reply-scheduler.service', () => ({
+  AiReplySchedulerService: class {},
 }));
 jest.mock('../../whatsapp/providers/meta-cloud-api.service', () => ({
   MetaCloudApiService: class {},
@@ -42,7 +42,7 @@ describe('SupportGreetingService', () => {
       { log: jest.fn() } as unknown as AuditService,
       { emit: jest.fn() } as unknown as ConversationEventsPublisher,
       meta as unknown as MetaCloudApiService,
-      ai as unknown as AiSupportService,
+      ai as unknown as AiReplySchedulerService,
       query as unknown as ConversationQueryService,
     );
     return { prisma, meta, service };

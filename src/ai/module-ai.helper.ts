@@ -1,3 +1,4 @@
+import { describeBusinessHours } from './business-calendar';
 import { GoogleGenAI } from '@google/genai';
 import { SenderType } from '@prisma/client';
 import { generateGeminiWithFallback } from './ai-prompt.helper';
@@ -60,7 +61,10 @@ export const buildModuleConversationContext = (params: {
   contactName: string;
   recentMessages: Array<{ senderType: SenderType; content: string }>;
   latestMessage: string;
+  /** Feriado de hoy, si la empresa lo cargó. */
+  holidayName?: string | null;
 }): string => {
+  const today = new Date();
   const now = new Intl.DateTimeFormat('es-AR', {
     timeZone: 'America/Argentina/Buenos_Aires',
     weekday: 'long',
@@ -70,14 +74,14 @@ export const buildModuleConversationContext = (params: {
     hour: '2-digit',
     minute: '2-digit',
     hour12: false,
-  }).format(new Date());
+  }).format(today);
 
   const historyLines = params.recentMessages
     .slice(-20)
     .map((m) => `${SENDER_LABEL[m.senderType] || m.senderType}: ${m.content}`);
 
   return [
-    `FECHA Y HORA ACTUAL (Argentina): ${now} hs`,
+    `FECHA Y HORA ACTUAL (Argentina): ${now} hs${params.holidayName ? ` — ${describeBusinessHours(today, params.holidayName)}` : ''}`,
     `CONTACTO EN CHAT: ${params.contactName}`,
     historyLines.length > 0
       ? `HISTORIAL RECIENTE DE LA CONVERSACIÓN:\n${historyLines.join('\n')}`

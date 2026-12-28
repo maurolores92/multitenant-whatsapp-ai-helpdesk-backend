@@ -16,15 +16,79 @@ describe('mapInboundMessage', () => {
     });
   });
 
-  it('no debe procesar documentos ni audios en Soporte Técnico', () => {
-    const document = { type: 'document', document: { id: 'doc-1' } };
-    const audio = { type: 'audio', audio: { id: 'aud-1' } };
+  it.each([
+    [
+      { type: 'document', document: { id: 'f-1', filename: 'error.pdf' } },
+      '[Documento: error.pdf]',
+      'application/pdf',
+    ],
+    [
+      { type: 'audio', audio: { id: 'f-1' } },
+      '[Audio enviado por el cliente]',
+      'audio/ogg',
+    ],
+    [
+      { type: 'video', video: { id: 'f-1' } },
+      '[Video enviado por el cliente]',
+      'video/mp4',
+    ],
+  ])(
+    'debe registrar en Soporte Técnico el archivo recibido (%j)',
+    (msg, text, fallbackMimeType) => {
+      const result = mapInboundMessage(msg, AgentArea.TECHNICAL_SERVICE);
 
-    const result = [document, audio].map((msg) =>
+      expect(result).toEqual({ text, media: { id: 'f-1', fallbackMimeType } });
+    },
+  );
+
+  it('debe registrar en Soporte Técnico ubicaciones, contactos y botones', () => {
+    const messages = [
+      {
+        type: 'location',
+        location: { name: 'Local', latitude: 1, longitude: 2 },
+      },
+      {
+        type: 'contacts',
+        contacts: [
+          { name: { formatted_name: 'Ana' }, phones: [{ phone: '+549' }] },
+        ],
+      },
+      { type: 'interactive', interactive: { button_reply: { title: 'Sí' } } },
+    ];
+
+    const result = messages.map(
+      (msg) => mapInboundMessage(msg, AgentArea.TECHNICAL_SERVICE)?.text,
+    );
+
+    expect(result).toEqual([
+      '[Ubicación enviada por el cliente] Local https://maps.google.com/?q=1,2',
+      '[Contacto enviado por el cliente] Ana +549',
+      'Sí',
+    ]);
+  });
+
+  it('debe registrar stickers y mensajes no compartidos sin pedir respuesta', () => {
+    const messages = [
+      { type: 'sticker', sticker: { id: 'st-1' } },
+      { type: 'unsupported' },
+    ];
+
+    const result = messages.map((msg) =>
       mapInboundMessage(msg, AgentArea.TECHNICAL_SERVICE),
     );
 
-    expect(result).toEqual([null, null]);
+    expect(result.map((mapped) => mapped?.expectsReply)).toEqual([
+      false,
+      false,
+    ]);
+  });
+
+  it('debe seguir ignorando audios y documentos en el módulo General', () => {
+    const audio = { type: 'audio', audio: { id: 'aud-1' } };
+
+    const result = mapInboundMessage(audio, AgentArea.GENERAL);
+
+    expect(result).toBeNull();
   });
 
   it('debe registrar en Contadores el contador enviado como documento o audio', () => {
