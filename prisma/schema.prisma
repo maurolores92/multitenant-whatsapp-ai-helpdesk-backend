@@ -238,6 +238,8 @@ model User {
   areas                AgentArea[] @default([])
   isActive             Boolean     @default(true)
   useCustomPermissions Boolean     @default(false)
+  /// Usuario eliminado: no aparece en el listado ni puede entrar; su nombre queda en el historial.
+  deletedAt            DateTime?
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt

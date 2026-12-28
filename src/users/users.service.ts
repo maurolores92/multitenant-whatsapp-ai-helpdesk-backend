@@ -57,7 +57,8 @@ export class UsersService {
   async findAll(currentUser: any, queryTenantId?: string) {
     assertCanManageUsers(currentUser, 'Solo administradores pueden consultar el listado de usuarios');
 
-    const where: any = {};
+    // Los usuarios eliminados no se listan
+    const where: any = { deletedAt: null };
 
     if (currentUser.role !== Role.SUPER_ADMIN) {
       if (!currentUser.tenantId) {
@@ -91,8 +92,8 @@ export class UsersService {
   async findOne(id: string, currentUser: any) {
     assertCanManageUsers(currentUser, 'Solo administradores pueden consultar el detalle de un usuario');
 
-    const user = await this.prisma.user.findUnique({
-      where: { id },
+    const user = await this.prisma.user.findFirst({
+      where: { id, deletedAt: null },
       select: {
         ...USER_PUBLIC_SELECT,
         tenant: { select: { id: true, name: true, slug: true } },
@@ -135,8 +136,8 @@ export class UsersService {
       throw new ForbiddenException('Solo administradores pueden cambiar contraseñas de usuarios');
     }
 
-    const existingUser = await this.prisma.user.findUnique({
-      where: { id },
+    const existingUser = await this.prisma.user.findFirst({
+      where: { id, deletedAt: null },
     });
 
     if (!existingUser) {
@@ -182,8 +183,8 @@ export class UsersService {
       throw new ForbiddenException('Solo administradores pueden alternar el estado de usuarios');
     }
 
-    const existingUser = await this.prisma.user.findUnique({
-      where: { id },
+    const existingUser = await this.prisma.user.findFirst({
+      where: { id, deletedAt: null },
     });
 
     if (!existingUser) {

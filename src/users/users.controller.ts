@@ -3,12 +3,14 @@ import {
   Get,
   Post,
   Patch,
+  Delete,
   Body,
   Param,
   Query,
   UseGuards,
 } from '@nestjs/common';
 import { UsersService } from './users.service';
+import { UserDeletionService } from './services/user-deletion.service';
 import { CreateUserDto } from './dto/create-user.dto';
 import { UpdateUserDto } from './dto/update-user.dto';
 import { ChangePasswordDto } from './dto/change-password.dto';
@@ -18,13 +20,19 @@ import { CurrentUser } from '../auth/decorators/current-user.decorator';
 @Controller('users')
 @UseGuards(JwtAuthGuard)
 export class UsersController {
-  constructor(private readonly usersService: UsersService) {}
+  constructor(
+    private readonly usersService: UsersService,
+    private readonly userDeletionService: UserDeletionService,
+  ) {}
 
   /**
    * Listar usuarios del tenant actual (o filtrar por tenant si es Superadmin)
    */
   @Get()
-  async findAll(@CurrentUser() user: any, @Query('tenantId') tenantId?: string) {
+  async findAll(
+    @CurrentUser() user: any,
+    @Query('tenantId') tenantId?: string,
+  ) {
     return this.usersService.findAll(user, tenantId);
   }
 
@@ -74,6 +82,14 @@ export class UsersController {
     @CurrentUser() user: any,
   ) {
     return this.usersService.changePassword(id, dto, user);
+  }
+
+  /**
+   * Eliminar un usuario (permiso "Administrar usuarios y permisos"). Su nombre queda en el historial.
+   */
+  @Delete(':id')
+  async remove(@Param('id') id: string, @CurrentUser() user: any) {
+    return this.userDeletionService.delete(id, user);
   }
 
   /**

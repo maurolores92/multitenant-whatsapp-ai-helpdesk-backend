@@ -104,7 +104,9 @@ export class UserAccountService {
       'Solo administradores pueden modificar usuarios',
     );
 
-    const existingUser = await this.prisma.user.findUnique({ where: { id } });
+    const existingUser = await this.prisma.user.findFirst({
+      where: { id, deletedAt: null },
+    });
     if (!existingUser) {
       throw new NotFoundException('Usuario no encontrado');
     }

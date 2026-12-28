@@ -16,25 +16,22 @@ describe('UserAccountService', () => {
     const prisma = {
       user: {
         findUnique: jest.fn().mockResolvedValue(null),
-        create: jest
-          .fn()
-          .mockImplementation(({ data }) =>
-            Promise.resolve({
-              id: 'user-1',
-              useCustomPermissions: false,
-              ...data,
-            }),
-          ),
-        update: jest
-          .fn()
-          .mockImplementation(({ data }) =>
-            Promise.resolve({
-              id: 'user-1',
-              role: Role.OPERATOR,
-              useCustomPermissions: false,
-              ...data,
-            }),
-          ),
+        findFirst: jest.fn().mockResolvedValue(null),
+        create: jest.fn().mockImplementation(({ data }) =>
+          Promise.resolve({
+            id: 'user-1',
+            useCustomPermissions: false,
+            ...data,
+          }),
+        ),
+        update: jest.fn().mockImplementation(({ data }) =>
+          Promise.resolve({
+            id: 'user-1',
+            role: Role.OPERATOR,
+            useCustomPermissions: false,
+            ...data,
+          }),
+        ),
       },
       rolePermission: { findMany: jest.fn().mockResolvedValue([]) },
       userPermission: { deleteMany: jest.fn() },
@@ -101,7 +98,7 @@ describe('UserAccountService', () => {
   describe('update', () => {
     it('debe cambiar los módulos de un operador existente', async () => {
       const { prisma, service } = buildService();
-      prisma.user.findUnique.mockResolvedValueOnce({
+      prisma.user.findFirst.mockResolvedValueOnce({
         id: 'user-1',
         email: 'juan@empresa.com',
         role: Role.OPERATOR,
@@ -121,7 +118,7 @@ describe('UserAccountService', () => {
 
     it('debe vaciar los módulos al promover a administrador', async () => {
       const { prisma, service } = buildService();
-      prisma.user.findUnique.mockResolvedValueOnce({
+      prisma.user.findFirst.mockResolvedValueOnce({
         id: 'user-1',
         email: 'juan@empresa.com',
         role: Role.OPERATOR,
