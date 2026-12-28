@@ -7,6 +7,7 @@ import { TicketCategoryService } from './services/ticket-category.service';
 import { ErpServiceOrderService } from './services/erp-service-order.service';
 import { WhatsAppModule } from '../whatsapp/whatsapp.module';
 import { ErpSyncModule } from '../erp-sync/erp-sync.module';
+import { AttendedTicketCloserScheduler } from './services/attended-ticket-closer.scheduler';
 
 @Module({
   imports: [WhatsAppModule, ErpSyncModule],
@@ -17,6 +18,7 @@ import { ErpSyncModule } from '../erp-sync/erp-sync.module';
     TicketConversationCloserService,
     TicketCategoryService,
     ErpServiceOrderService,
+    AttendedTicketCloserScheduler,
   ],
   exports: [TicketsService],
 })
