@@ -60,6 +60,8 @@ export class TechnicalDiagnosticService {
     customer: any;
     recentMessages: any[];
     latestMessage: string;
+    /** Indicación interna que se agrega al final del contexto (ej. la evaluación pedida por un operador). */
+    extraContext?: string;
   }): Promise<TechnicalDiagnosis> {
     const { tenant, customer } = params;
     const apiKey =
@@ -114,14 +116,15 @@ export class TechnicalDiagnosticService {
       return { ...parseEscalationOutput(text), modelUsed, matchedEquipmentId };
     };
 
-    let output = await askGemini(userContext);
+    const context = params.extraContext
+      ? `${userContext}\n\n${params.extraContext}`
+      : userContext;
+    let output = await askGemini(context);
     if (output.isMalformed) {
       this.logger.warn(
         `La IA de '${tenant.name}' envió un pedido de ticket incompleto; se le pide de nuevo.`,
       );
-      output = await askGemini(
-        `${userContext}\n\n${MALFORMED_TICKET_CORRECTION}`,
-      );
+      output = await askGemini(`${context}\n\n${MALFORMED_TICKET_CORRECTION}`);
     }
 
     const { replyText, escalationData } = await this.toDiagnosis(output, {

@@ -25,6 +25,11 @@ export interface EscalationRequest {
   customerId: string;
   shouldEscalate?: boolean;
   data: EscalationPayloadData;
+  /**
+   * Usuario que lo pidió con "Evaluar chat con IA": el chat no cambia de estado (no se le avisa nada al cliente
+   * ni se reabre) y la auditoría queda a su nombre.
+   */
+  requestedByUserId?: string;
 }
 
 /**
@@ -90,7 +95,9 @@ export class AiTicketEscalationService {
     openTicket: Ticket,
     request: EscalationRequest,
   ): Promise<Ticket> {
-    const { tenantId, conversationId, data, shouldEscalate = true } = request;
+    const { tenantId, conversationId, data, requestedByUserId } = request;
+    const shouldEscalate =
+      (request.shouldEscalate ?? true) && !requestedByUserId;
     const noteContent = (
       data.additionalNotes ||
       data.diagnosticSummary ||
@@ -154,11 +161,13 @@ export class AiTicketEscalationService {
 
     await this.auditService.log({
       tenantId,
+      ...(requestedByUserId ? { userId: requestedByUserId } : {}),
       action: 'TICKET_NOTES_APPENDED_BY_AI',
       entity: 'Ticket',
       entityId: updatedTicket.id,
       payload: {
         conversationId,
+        requestedByOperator: Boolean(requestedByUserId),
         equipmentId: data.equipmentId || updatedTicket.equipmentId || null,
         additionalNotes: noteContent,
       },
@@ -171,16 +180,27 @@ export class AiTicketEscalationService {
   }
 
   private async createTicket(
-    { tenantId, agentId, conversationId, customerId, data }: EscalationRequest,
+    {
+      tenantId,
+      agentId,
+      conversationId,
+      customerId,
+      data,
+      requestedByUserId,
+    }: EscalationRequest,
     category: TicketCategory,
     reason: TicketReason,
   ): Promise<Ticket> {
+    // Pedido por un operador: el chat queda como está
+    const conversationChange = requestedByUserId
+      ? { aiDiagnostic: data.diagnosticSummary }
+      : {
+          status: ConversationStatus.WAITING_AGENT,
+          aiDiagnostic: data.diagnosticSummary,
+        };
     await this.prisma.conversation.update({
       where: { id: conversationId },
-      data: {
-        status: ConversationStatus.WAITING_AGENT,
-        aiDiagnostic: data.diagnosticSummary,
-      },
+      data: conversationChange,
     });
 
     const isSupplies = category === TicketCategory.SUPPLIES;
@@ -231,21 +251,18 @@ export class AiTicketEscalationService {
       tenantId,
       conversationId,
       'chat:conversation_updated',
-      {
-        conversationId,
-        status: ConversationStatus.WAITING_AGENT,
-        aiDiagnostic: data.diagnosticSummary,
-        ticketId: ticket.id,
-      },
+      { conversationId, ...conversationChange, ticketId: ticket.id },
     );
 
     await this.auditService.log({
       tenantId,
+      ...(requestedByUserId ? { userId: requestedByUserId } : {}),
       action: 'TICKET_ESCALATED_BY_AI',
       entity: 'Ticket',
       entityId: ticket.id,
       payload: {
         conversationId,
+        requestedByOperator: Boolean(requestedByUserId),
         category,
         serviceType: data.serviceType,
         priority: data.priority,

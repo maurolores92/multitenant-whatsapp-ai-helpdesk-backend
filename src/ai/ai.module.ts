@@ -7,6 +7,7 @@ import { AiReplySchedulerService } from './services/ai-reply-scheduler.service';
 import { AudioTranscriptionService } from './services/audio-transcription.service';
 import { ChatReviewService } from './services/chat-review.service';
 import { TechnicalDiagnosticService } from './services/technical-diagnostic.service';
+import { ChatAiEvaluationService } from './services/chat-ai-evaluation.service';
 import { WhatsAppModule } from '../whatsapp/whatsapp.module';
 
 @Module({
@@ -20,9 +21,11 @@ import { WhatsAppModule } from '../whatsapp/whatsapp.module';
     AudioTranscriptionService,
     ChatReviewService,
     TechnicalDiagnosticService,
+    ChatAiEvaluationService,
   ],
   exports: [
     AiReplySchedulerService,
+    ChatAiEvaluationService,
     ChatReviewService,
     TechnicalDiagnosticService,
   ],

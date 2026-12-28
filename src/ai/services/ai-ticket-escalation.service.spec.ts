@@ -64,7 +64,7 @@ describe('AiTicketEscalationService', () => {
       audit as unknown as AuditService,
       events as unknown as ConversationEventsPublisher,
     );
-    return { prisma, events, service };
+    return { prisma, events, audit, service };
   };
 
   it('debe crear el ticket de un cliente no registrado con el equipo informado y completar su contacto', async () => {
@@ -323,6 +323,42 @@ describe('AiTicketEscalationService', () => {
       'conv-1',
       expect.objectContaining({
         link: '/tickets',
+      }),
+    );
+  });
+
+  it('pedido por un operador (Evaluar chat con IA): crea el ticket sin cambiar el estado del chat y lo audita a su nombre', async () => {
+    const { prisma, events, audit, service } = buildService({
+      name: 'Papelera SA',
+      externalCode: '000123',
+    });
+
+    await service.escalate({
+      tenantId: 'tenant-1',
+      conversationId: 'conv-1',
+      customerId: 'customer-1',
+      data: baseData,
+      requestedByUserId: 'user-1',
+    });
+
+    expect(prisma.ticket.create).toHaveBeenCalled();
+    expect(prisma.conversation.update).toHaveBeenCalledWith({
+      where: { id: 'conv-1' },
+      data: { aiDiagnostic: baseData.diagnosticSummary },
+    });
+    expect(events.emit).toHaveBeenCalledWith(
+      'tenant-1',
+      'conv-1',
+      'chat:conversation_updated',
+      expect.not.objectContaining({ status: expect.anything() as unknown }),
+    );
+    expect(audit.log).toHaveBeenCalledWith(
+      expect.objectContaining({
+        userId: 'user-1',
+        action: 'TICKET_ESCALATED_BY_AI',
+        payload: expect.objectContaining({
+          requestedByOperator: true,
+        }) as unknown,
       }),
     );
   });

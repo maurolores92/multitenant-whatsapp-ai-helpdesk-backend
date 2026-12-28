@@ -11,9 +11,11 @@ import {
 import { ChatService } from './chat.service';
 import { ConversationQueryService } from './services/conversation-query.service';
 import { SupportGreetingService } from './services/support-greeting.service';
+import { ChatAiEvaluationService } from '../ai/services/chat-ai-evaluation.service';
 import { SendChatMessageDto } from './dto/send-chat-message.dto';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { PermissionsGuard } from '../auth/guards/permissions.guard';
+import { SuperAdminGuard } from '../auth/guards/super-admin.guard';
 import { ChatAreas } from '../auth/decorators/chat-areas.decorator';
 import { CurrentUser } from '../auth/decorators/current-user.decorator';
 import { CurrentTenant } from '../auth/decorators/current-tenant.decorator';
@@ -27,6 +29,7 @@ export class ChatController {
     private readonly chatService: ChatService,
     private readonly conversationQuery: ConversationQueryService,
     private readonly supportGreeting: SupportGreetingService,
+    private readonly aiEvaluation: ChatAiEvaluationService,
   ) {}
 
   /**
@@ -176,6 +179,53 @@ export class ChatController {
       userId,
       areas,
     );
+  }
+
+  /**
+   * "Evaluar chat con IA": la IA relee el chat y propone el ticket que faltó. No le envía nada al cliente.
+   * Solo el superadministrador: no es un permiso asignable a otros usuarios.
+   */
+  @UseGuards(SuperAdminGuard)
+  @Post('conversations/:id/ai-evaluation')
+  async evaluateWithAi(
+    @CurrentTenant() tenantId: string,
+    @CurrentUser('id') userId: string,
+    @ChatAreas(PERMISSIONS.SEND_CHAT_MESSAGE) areas: AgentArea[],
+    @Param('id') conversationId: string,
+  ) {
+    const conversation =
+      await this.conversationQuery.findAccessibleConversation(
+        tenantId,
+        conversationId,
+        areas,
+      );
+    return this.aiEvaluation.evaluate({ tenantId, userId, conversation });
+  }
+
+  /**
+   * Crea el ticket (o agrega la nota) que propuso la evaluación, sin avisarle al cliente ni cambiar el chat.
+   * Solo el superadministrador.
+   */
+  @UseGuards(SuperAdminGuard)
+  @Post('conversations/:id/ai-evaluation/:evaluationId/confirm')
+  async confirmAiEvaluation(
+    @CurrentTenant() tenantId: string,
+    @CurrentUser('id') userId: string,
+    @ChatAreas(PERMISSIONS.SEND_CHAT_MESSAGE) areas: AgentArea[],
+    @Param('id') conversationId: string,
+    @Param('evaluationId') evaluationId: string,
+  ) {
+    await this.conversationQuery.findAccessibleConversation(
+      tenantId,
+      conversationId,
+      areas,
+    );
+    return this.aiEvaluation.confirm({
+      tenantId,
+      userId,
+      conversationId,
+      evaluationId,
+    });
   }
 
   /**
