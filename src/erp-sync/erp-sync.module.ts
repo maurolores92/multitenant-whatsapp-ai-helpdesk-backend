@@ -7,6 +7,7 @@ import { HttpModule } from '@nestjs/axios';
 import { ErpSyncService } from './erp-sync.service';
 import { ErpSyncController } from './erp-sync.controller';
 import { ErpMachineSnapshotService } from './services/erp-machine-snapshot.service';
+import { ErpServiceOrderClient } from './services/erp-service-order.client';
 
 const coolifyProxyDomains = new Set(
   (process.env.ERP_PROXY_DOMAINS || 'api.helpcopies.com')
@@ -23,14 +24,14 @@ const erpDnsLookup: LookupFunction = (hostname, options, callback) => {
   const opts = { ...options, family: 4 } as dns.LookupOptions;
 
   if (!coolifyProxyDomains.has(hostname.toLowerCase())) {
-    return dns.lookup(hostname, opts, callback as any);
+    return dns.lookup(hostname, opts, callback);
   }
 
   dns.lookup('coolify-proxy', opts, (proxyErr, address, family) => {
     if (!proxyErr) {
       return (callback as any)(null, address, family);
     }
-    return dns.lookup(hostname, opts, callback as any);
+    return dns.lookup(hostname, opts, callback);
   });
 };
 
@@ -45,7 +46,7 @@ const erpDnsLookup: LookupFunction = (hostname, options, callback) => {
     }),
   ],
   controllers: [ErpSyncController],
-  providers: [ErpSyncService, ErpMachineSnapshotService],
-  exports: [ErpSyncService],
+  providers: [ErpSyncService, ErpMachineSnapshotService, ErpServiceOrderClient],
+  exports: [ErpSyncService, ErpServiceOrderClient],
 })
 export class ErpSyncModule {}

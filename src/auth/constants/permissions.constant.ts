@@ -29,6 +29,7 @@ export const PERMISSIONS = {
   // Tickets y Soporte Técnico
   CREATE_TICKET: 'CREATE_TICKET',
   UPDATE_TICKET: 'UPDATE_TICKET',
+  CREATE_ERP_SERVICE_ORDER: 'CREATE_ERP_SERVICE_ORDER',
 
   // Administración General
   MANAGE_USERS_ROLES: 'MANAGE_USERS_ROLES',
@@ -165,6 +166,13 @@ export const PERMISSION_DEFINITIONS = [
     category: 'tickets',
   },
   {
+    code: PERMISSIONS.CREATE_ERP_SERVICE_ORDER,
+    name: 'Generar órdenes en el ERP',
+    description:
+      'Permite crear la orden de servicio de un ticket directamente en el ERP (queda sin asignar)',
+    category: 'tickets',
+  },
+  {
     code: PERMISSIONS.MANAGE_USERS_ROLES,
     name: 'Administrar usuarios y permisos',
     description: 'Permite dar de alta usuarios y asignar permisos por módulo',
@@ -190,6 +198,7 @@ export const TECHNICAL_SERVICE_BUNDLE: PermissionCode[] = [
   PERMISSIONS.MANAGE_EQUIPMENT_COVERAGE,
   PERMISSIONS.CREATE_TICKET,
   PERMISSIONS.UPDATE_TICKET,
+  PERMISSIONS.CREATE_ERP_SERVICE_ORDER,
   PERMISSIONS.MANAGE_SUPPLIES_TICKETS,
   PERMISSIONS.MANAGE_ERP_SYNC,
   PERMISSIONS.MANAGE_VIP_CONTACTS,
@@ -224,6 +233,7 @@ export const MODULE_CONFIG_PERMISSIONS: PermissionCode[] = [
   PERMISSIONS.MANAGE_TECHNICAL_WHATSAPP,
   PERMISSIONS.MANAGE_ERP_SYNC,
   PERMISSIONS.MANAGE_EQUIPMENT_COVERAGE,
+  PERMISSIONS.CREATE_ERP_SERVICE_ORDER,
   PERMISSIONS.MANAGE_VIP_CONTACTS,
   PERMISSIONS.MANAGE_ACCOUNTING_WHATSAPP,
   PERMISSIONS.MANAGE_ACCOUNTING_OUTREACH,

@@ -13,6 +13,7 @@ import { UpdateTicketDto } from './dto/update-ticket.dto';
 import { NotifyServiceOrderDto } from './dto/notify-service-order.dto';
 import { ServiceOrderNoticeService } from './services/service-order-notice.service';
 import { TicketCategoryService } from './services/ticket-category.service';
+import { ErpServiceOrderService } from './services/erp-service-order.service';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { PermissionsGuard } from '../auth/guards/permissions.guard';
 import { AreaGuard } from '../auth/guards/area.guard';
@@ -39,6 +40,7 @@ export class TicketsController {
     private readonly ticketsService: TicketsService,
     private readonly serviceOrderNotice: ServiceOrderNoticeService,
     private readonly ticketCategory: TicketCategoryService,
+    private readonly erpServiceOrder: ErpServiceOrderService,
   ) {}
 
   @RequirePermissions(PERMISSIONS.ACCESS_TECHNICAL_SERVICE)
@@ -169,6 +171,27 @@ export class TicketsController {
       tenantId,
       ticketId,
       from: TicketCategory.TECHNICAL_SUPPORT,
+      actorUserId,
+    });
+  }
+
+  /**
+   * Crea la orden de servicio en el ERP (sin asignar) y guarda su número en el ticket.
+   * Es la única escritura de WhatsApp IA en el ERP: solo con el permiso CREATE_ERP_SERVICE_ORDER.
+   */
+  @RequirePermissions(
+    PERMISSIONS.UPDATE_TICKET,
+    PERMISSIONS.CREATE_ERP_SERVICE_ORDER,
+  )
+  @Post(':id/erp-service-order')
+  async generateErpServiceOrder(
+    @CurrentTenant() tenantId: string,
+    @CurrentUser('id') actorUserId: string,
+    @Param('id') id: string,
+  ) {
+    return this.erpServiceOrder.generate({
+      tenantId,
+      ticketId: id,
       actorUserId,
     });
   }
