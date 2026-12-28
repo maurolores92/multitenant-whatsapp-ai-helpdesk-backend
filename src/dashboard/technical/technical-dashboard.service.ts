@@ -6,6 +6,7 @@ import {
   SenderType,
   TicketCategory,
   TicketPriority,
+  TicketSource,
 } from '@prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
 import { buildAgentAreaFilter } from '../../auth/area-access.helper';
@@ -111,13 +112,31 @@ export class TechnicalDashboardService {
         },
       });
 
+    // La IA armó el ticket y llegó a Atendida o Resuelta. Sin los que ya cuentan como resueltos solo por la IA:
+    // el aviso de la orden de servicio se guarda como mensaje de operador y no le resta mérito a la IA.
+    const countDerivedByAi = (interval: Interval) =>
+      this.prisma.conversation.count({
+        where: {
+          ...resolvedIn(interval),
+          messages: { some: { senderType: SenderType.AGENT } },
+          tickets: {
+            some: {
+              source: TicketSource.AI_WHATSAPP,
+              status: { in: RESOLVED_TICKET_STATUSES },
+            },
+          },
+        },
+      });
+
     const [
       byStatus,
       waiting,
       resolved,
       resolvedByAi,
+      derivedByAi,
       previousResolved,
       previousResolvedByAi,
+      previousDerivedByAi,
       seriesRows,
     ] = await Promise.all([
       this.prisma.conversation.groupBy({
@@ -138,8 +157,10 @@ export class TechnicalDashboardService {
       }),
       countResolved(current, false),
       countResolved(current, true),
+      countDerivedByAi(current),
       countResolved(previous, false),
       countResolved(previous, true),
+      countDerivedByAi(previous),
       this.prisma.conversation.findMany({
         where: { ...scope, createdAt: { gte: seriesStart } },
         select: {
@@ -159,9 +180,11 @@ export class TechnicalDashboardService {
       waiting,
       resolved,
       resolvedByAi,
+      derivedByAi,
       previous: {
         resolved: previousResolved,
         resolvedByAi: previousResolvedByAi,
+        derivedByAi: previousDerivedByAi,
       },
       series: buildConversationSeries(
         dayKeys,
