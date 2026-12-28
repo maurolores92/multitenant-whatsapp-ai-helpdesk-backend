@@ -2,6 +2,7 @@ import { describeBusinessHours } from './business-calendar';
 import { GoogleGenAI } from '@google/genai';
 import { SenderType } from '@prisma/client';
 import { generateGeminiWithFallback } from './ai-prompt.helper';
+import { buildConversationBlocks } from './unanswered-messages.context';
 
 /**
  * Protocolo de derivación para módulos sin herramientas de Soporte Técnico:
@@ -17,13 +18,6 @@ HANDOFF_JSON:{"reason":"Resumen corto del motivo de la derivación"}
 `.trim();
 
 const HANDOFF_MARKER = 'HANDOFF_JSON:';
-
-const SENDER_LABEL: Record<SenderType, string> = {
-  CUSTOMER: 'Cliente',
-  BOT: 'Asistente IA',
-  AGENT: 'Operador',
-  SYSTEM: 'Sistema',
-};
 
 export interface ModuleAiReply {
   replyText: string;
@@ -76,17 +70,10 @@ export const buildModuleConversationContext = (params: {
     hour12: false,
   }).format(today);
 
-  const historyLines = params.recentMessages
-    .slice(-20)
-    .map((m) => `${SENDER_LABEL[m.senderType] || m.senderType}: ${m.content}`);
-
   return [
     `FECHA Y HORA ACTUAL (Argentina): ${now} hs${params.holidayName ? ` — ${describeBusinessHours(today, params.holidayName)}` : ''}`,
     `CONTACTO EN CHAT: ${params.contactName}`,
-    historyLines.length > 0
-      ? `HISTORIAL RECIENTE DE LA CONVERSACIÓN:\n${historyLines.join('\n')}`
-      : '',
-    `ÚLTIMO MENSAJE DEL CLIENTE:\n"${params.latestMessage}"`,
+    ...buildConversationBlocks(params.recentMessages, params.latestMessage),
   ]
     .filter(Boolean)
     .join('\n\n');

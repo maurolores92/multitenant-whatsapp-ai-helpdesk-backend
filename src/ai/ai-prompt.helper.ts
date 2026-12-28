@@ -8,7 +8,6 @@ import {
   EquipmentStatus,
   Message,
   ProblemType,
-  SenderType,
 } from '@prisma/client';
 import {
   Content,
@@ -28,6 +27,7 @@ import {
 import { isRentalContract } from './ticket-category.policy';
 import { extractEquipmentCodes } from './equipment-code.extractor';
 import { CLOSED_TICKET_STATUSES } from '../tickets/ticket-status.constant';
+import { buildConversationBlocks } from './unanswered-messages.context';
 
 const RULE_CATEGORY_LABEL: Record<AiRuleCategory, string> = {
   TONE: 'Tono y Estilo',
@@ -232,17 +232,6 @@ export function buildCustomerConversationContext(params: {
           .join('\n')
       : 'Pendiente: aún no se identificó el equipo. Solicita el ID/código/serie del equipo y usa la herramienta buscar_equipo_por_id.';
 
-  const senderLabel: Record<SenderType, string> = {
-    CUSTOMER: 'Cliente',
-    BOT: 'Asistente IA',
-    AGENT: 'Operador',
-    SYSTEM: 'Sistema',
-  };
-
-  const historyLines = recentMessages
-    .slice(-20)
-    .map((m) => `${senderLabel[m.senderType] || m.senderType}: ${m.content}`);
-
   const now = new Date();
   const formattedArgNow = new Intl.DateTimeFormat('es-AR', {
     timeZone: 'America/Argentina/Buenos_Aires',
@@ -270,10 +259,7 @@ export function buildCustomerConversationContext(params: {
       ? 'Los equipos [SIN CONFIRMAR] solo coinciden con un número que escribió el cliente (puede ser una dirección, un modelo o un código): no los uses ni reveles sus datos hasta que el cliente confirme que ese número es el ID de su equipo.'
       : '',
     followUpContext || '',
-    historyLines.length > 0
-      ? `HISTORIAL RECIENTE DE LA CONVERSACIÓN:\n${historyLines.join('\n')}`
-      : '',
-    `ÚLTIMO MENSAJE DEL CLIENTE:\n"${latestMessage}"`,
+    ...buildConversationBlocks(recentMessages, latestMessage),
   ]
     .filter(Boolean)
     .join('\n\n');

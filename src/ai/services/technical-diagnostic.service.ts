@@ -31,6 +31,7 @@ import {
   findFollowUpTickets,
 } from '../ticket-follow-up.context';
 import { AudioTranscriptionService } from './audio-transcription.service';
+import { unansweredText } from '../unanswered-messages.context';
 
 const MALFORMED_TICKET_CORRECTION = `CORRECCIÓN INTERNA: tu respuesta anterior a este mismo mensaje incluía un pedido de ticket con el JSON cortado o inválido, y se descartó. Volvé a escribir la respuesta completa para el cliente y, si corresponde crear o actualizar un ticket, terminá con una única línea ESCALATION_JSON: con el JSON completo y válido.`;
 
@@ -99,7 +100,8 @@ export class TechnicalDiagnosticService {
           prisma: this.prisma,
           tenantId: tenant.id,
           preferredModel: model,
-          systemInstruction: `${buildTenantAiSystemInstructions(tenant, { latestMessage })}\n\n${TICKET_ESCALATION_PROTOCOL}`,
+          // La base de conocimientos se elige con todo lo que el cliente escribió sin respuesta, no solo el último mensaje
+          systemInstruction: `${buildTenantAiSystemInstructions(tenant, { latestMessage: unansweredText(recentMessages, latestMessage) })}\n\n${TICKET_ESCALATION_PROTOCOL}`,
           userContext: context,
           temperature: tenant.aiTemperature ?? 0.2,
           imageParts: extractImagePartsFromMessages(recentMessages),
