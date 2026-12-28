@@ -18,6 +18,7 @@ const emptyPrisma = () => {
     accountingClient: model,
     accountingOutreachConfig: model,
     accountingCounterReading: model,
+    vipContact: model,
   } as unknown as PrismaService;
 };
 

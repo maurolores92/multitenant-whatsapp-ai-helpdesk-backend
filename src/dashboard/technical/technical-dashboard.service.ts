@@ -2,6 +2,7 @@ import { Injectable } from '@nestjs/common';
 import {
   AgentArea,
   ConversationStatus,
+  Prisma,
   SenderType,
   TicketCategory,
   TicketPriority,
@@ -21,6 +22,7 @@ import {
   CLOSED_TICKET_STATUSES,
   RESOLVED_TICKET_STATUSES,
 } from '../../tickets/ticket-status.constant';
+import { loadNonVipConversationFilter } from '../../vip-contacts/vip-conversation.filter';
 
 const SERIES_DAYS = 30;
 const URGENT_PRIORITIES: TicketPriority[] = [
@@ -63,7 +65,15 @@ export class TechnicalDashboardService {
 
     const [chats, tickets, lines] = await Promise.all([
       access.can(PERMISSIONS.READ_CHATS)
-        ? this.loadChats(scope, current, previous, now)
+        ? this.loadChats(
+            {
+              ...scope,
+              ...(await loadNonVipConversationFilter(this.prisma, tenantId)),
+            },
+            current,
+            previous,
+            now,
+          )
         : null,
       access.can(PERMISSIONS.ACCESS_TECHNICAL_SERVICE)
         ? this.loadTickets(scope, current, previous)
@@ -75,8 +85,9 @@ export class TechnicalDashboardService {
     return { generatedAt: now, chats, tickets, lines };
   }
 
+  /** Chats sin los Clientes VIP: los atiende siempre una persona y deformarían las cifras. */
   private async loadChats(
-    scope: ReturnType<typeof buildScope>,
+    scope: Prisma.ConversationWhereInput,
     current: Interval,
     previous: Interval,
     now: Date,

@@ -18,6 +18,7 @@ const build = (hourlyCost = 6000) => {
     ticket: model(),
     message: model(),
     accountingCounterReading: model(),
+    vipContact: model(),
   };
   const settings = {
     getEffective: jest.fn().mockResolvedValue({

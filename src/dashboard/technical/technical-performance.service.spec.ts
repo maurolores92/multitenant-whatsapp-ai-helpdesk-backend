@@ -16,6 +16,7 @@ const at = (iso: string) => new Date(`${iso}-03:00`);
 const buildService = () => {
   const prisma = {
     conversation: { findMany: jest.fn().mockResolvedValue([]) },
+    vipContact: { findMany: jest.fn().mockResolvedValue([]) },
     ticket: { findMany: jest.fn().mockResolvedValue([]) },
   };
   const savingsSettings = {

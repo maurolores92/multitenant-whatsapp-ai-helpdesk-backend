@@ -11,6 +11,7 @@ describe('ConversationQueryService', () => {
         findFirst: jest.fn(),
       },
       message: { findMany: jest.fn().mockResolvedValue([]) },
+      vipContact: { findMany: jest.fn().mockResolvedValue([]) },
       $queryRaw: jest.fn().mockResolvedValue([]),
     };
     return {
@@ -52,8 +53,8 @@ describe('ConversationQueryService', () => {
     it('debe agregar la cantidad de mensajes sin leer de cada conversación', async () => {
       const { prisma, service } = buildService();
       prisma.conversation.findMany.mockResolvedValue([
-        { id: 'conv-1' },
-        { id: 'conv-2' },
+        { id: 'conv-1', agent: null, customer: { phone: '+5492266000001' } },
+        { id: 'conv-2', agent: null, customer: { phone: '+5492266000002' } },
       ]);
       prisma.$queryRaw.mockResolvedValue([
         { conversationId: 'conv-1', unread: 3 },
@@ -64,6 +65,32 @@ describe('ConversationQueryService', () => {
       ]);
 
       expect(result.map((c) => c.unreadCount)).toEqual([3, 0]);
+    });
+
+    it('marca como VIP solo los chats de Soporte Técnico de un Cliente VIP activo', async () => {
+      const { prisma, service } = buildService();
+      const vipPhone = '+5492266000001';
+      prisma.conversation.findMany.mockResolvedValue([
+        { id: 'conv-1', agent: null, customer: { phone: vipPhone } },
+        {
+          id: 'conv-2',
+          agent: { area: AgentArea.ACCOUNTING },
+          customer: { phone: vipPhone },
+        },
+        {
+          id: 'conv-3',
+          agent: { area: AgentArea.TECHNICAL_SERVICE },
+          customer: { phone: '+5492266000009' },
+        },
+      ]);
+      prisma.vipContact.findMany.mockResolvedValue([{ phone: vipPhone }]);
+
+      const result = await service.getConversations('tenant-1', [
+        AgentArea.TECHNICAL_SERVICE,
+        AgentArea.ACCOUNTING,
+      ]);
+
+      expect(result.map((c) => c.isVip)).toEqual([true, false, false]);
     });
 
     it('no debe consultar no leídos si no hay conversaciones', async () => {

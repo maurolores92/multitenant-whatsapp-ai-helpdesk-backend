@@ -14,6 +14,7 @@ import {
 import { summarizeResolution } from './resolution-times';
 import { buildDemandHeatmap } from './demand-heatmap';
 import { RESOLVED_TICKET_STATUSES } from '../../tickets/ticket-status.constant';
+import { loadNonVipConversationFilter } from '../../vip-contacts/vip-conversation.filter';
 
 interface Interval {
   from: Date;
@@ -102,12 +103,14 @@ export class TechnicalPerformanceService {
     };
   }
 
-  /** Conversaciones de Soporte Técnico iniciadas en el intervalo, con sus mensajes en orden. */
-  private loadConversations(tenantId: string, { from, to }: Interval) {
+  /** Conversaciones de Soporte Técnico (sin Clientes VIP) iniciadas en el intervalo, con sus mensajes en orden. */
+  private async loadConversations(tenantId: string, { from, to }: Interval) {
     return this.prisma.conversation.findMany({
       where: {
         tenantId,
         ...buildAgentAreaFilter([AgentArea.TECHNICAL_SERVICE]),
+        // Sin Clientes VIP: los atiende siempre una persona y charlan a diario
+        ...(await loadNonVipConversationFilter(this.prisma, tenantId)),
         createdAt: { gte: from, lt: to },
       },
       select: {

@@ -17,6 +17,7 @@ import {
   EffectiveSavingsSettings,
 } from './ai-savings-settings.service';
 import { computeSavings, SavingsResult, TaskCounts } from './savings-tasks';
+import { loadNonVipConversationFilter } from '../../vip-contacts/vip-conversation.filter';
 
 /** Módulos que tienen ahorro calculado, en el orden en que se muestran. */
 const IMPACT_AREAS: AgentArea[] = [
@@ -163,10 +164,15 @@ export class AiImpactService {
       tenantId,
       ...buildAgentAreaFilter([AgentArea.TECHNICAL_SERVICE]),
     };
+    // Los chats de Clientes VIP los atiende una persona: no son trabajo de la IA
+    const chatScope = {
+      ...scope,
+      ...(await loadNonVipConversationFilter(this.prisma, tenantId)),
+    };
     const [resolvedByAi, handoffs, tickets, supplies] = await Promise.all([
       this.prisma.conversation.count({
         where: {
-          ...scope,
+          ...chatScope,
           status: ConversationStatus.RESOLVED,
           updatedAt: within(interval),
           messages: { none: { senderType: SenderType.AGENT } },
@@ -174,7 +180,7 @@ export class AiImpactService {
       }),
       this.prisma.conversation.count({
         where: {
-          ...scope,
+          ...chatScope,
           aiDiagnostic: { not: null },
           createdAt: within(interval),
         },
@@ -246,6 +252,7 @@ export class AiImpactService {
       where: {
         tenantId,
         ...buildAgentAreaFilter([AgentArea.TECHNICAL_SERVICE]),
+        ...(await loadNonVipConversationFilter(this.prisma, tenantId)),
         createdAt: within(interval),
         messages: { some: { senderType: SenderType.BOT } },
       },

@@ -6,6 +6,7 @@ import {
   canAccessArea,
   resolveRecordArea,
 } from '../../auth/area-access.helper';
+import { loadActiveVipPhones } from '../../vip-contacts/vip-conversation.filter';
 
 /** Tamaño de página del historial. La pantalla de chat usa el mismo valor para saber si hay más. */
 const MESSAGES_PAGE_SIZE = 100;
@@ -116,13 +117,18 @@ export class ConversationQueryService {
       orderBy: { lastMessageAt: 'desc' },
     });
 
-    const unread = await this.countUnreadMessages(
-      conversations.map((c) => c.id),
-    );
+    const [unread, vipPhones] = await Promise.all([
+      this.countUnreadMessages(conversations.map((c) => c.id)),
+      loadActiveVipPhones(this.prisma, tenantId),
+    ]);
 
     return conversations.map((c) => ({
       ...c,
       unreadCount: unread.get(c.id) ?? 0,
+      // La IA de Soporte Técnico no le responde a un Cliente VIP activo
+      isVip:
+        resolveRecordArea(c.agent?.area) === AgentArea.TECHNICAL_SERVICE &&
+        vipPhones.has(c.customer.phone),
     }));
   }
 
