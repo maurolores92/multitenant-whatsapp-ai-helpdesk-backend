@@ -25,6 +25,8 @@ export const EVALUATION_INSTRUCTION = `EVALUACIÓN INTERNA PEDIDA POR UN OPERADO
 Revisá toda la conversación y decidí si quedó un pedido o un problema del cliente sin derivar.
 - Si el cliente pidió algo que según las reglas corresponde derivar con un ticket (falla, tóner o insumos, visita, repuesto, cotización, etc.) y no hay un TICKET ABIERTO EXISTENTE para ese caso, emití ESCALATION_JSON con "ticketAction":"CREATE" y "shouldEscalate":true.
 - Si ya hay un TICKET ABIERTO EXISTENTE para ese caso y el cliente aportó datos nuevos, emití APPEND_NOTES con su existingTicketId.
+- Que la IA o un operador le hayan respondido, o que el cliente haya agradecido o saludado después, NO significa que el pedido se derivó: solo cuenta como derivado si hay un TICKET ABIERTO EXISTENTE o un caso en CASOS DEL CONTACTO para ese pedido.
+- No apliques las reglas sobre agradecimientos, saludos o consultas de estado: acá no hay un mensaje nuevo que contestar, se evalúa todo el chat.
 - No pidas datos al cliente: decidí con lo que hay en la conversación. Si falta el ID del equipo, usá reportedEquipment con lo que informó.
 - Si no corresponde ningún ticket, no emitas ESCALATION_JSON y explicá en una o dos frases, para el operador, por qué.`;
 
@@ -136,6 +138,7 @@ export class ChatAiEvaluationService {
         recentMessages: messages,
         latestMessage: lastCustomerMessage.content,
         extraContext: EVALUATION_INSTRUCTION,
+        wholeChat: true,
       });
 
     if (!escalationData) {

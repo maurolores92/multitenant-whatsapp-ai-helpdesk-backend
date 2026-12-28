@@ -117,6 +117,7 @@ describe('ChatAiEvaluationService', () => {
       expect.objectContaining({
         latestMessage: 'MUCHAS GRACIAS',
         extraContext: EVALUATION_INSTRUCTION,
+        wholeChat: true,
       }),
     );
     expect(preview.action).toBe('CREATE');

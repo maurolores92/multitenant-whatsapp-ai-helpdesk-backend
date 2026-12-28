@@ -62,6 +62,8 @@ export class TechnicalDiagnosticService {
     latestMessage: string;
     /** Indicación interna que se agrega al final del contexto (ej. la evaluación pedida por un operador). */
     extraContext?: string;
+    /** Se evalúa todo el chat en lugar de contestar el último mensaje. */
+    wholeChat?: boolean;
   }): Promise<TechnicalDiagnosis> {
     const { tenant, customer } = params;
     const apiKey =
@@ -94,6 +96,7 @@ export class TechnicalDiagnosticService {
       recentMessages,
       latestMessage,
       customerTexts,
+      wholeChat: params.wholeChat,
     });
     const askGemini = async (context: string) => {
       const { text, modelUsed, matchedEquipmentId } =
@@ -103,7 +106,7 @@ export class TechnicalDiagnosticService {
           tenantId: tenant.id,
           preferredModel: model,
           // La base de conocimientos se elige con todo lo que el cliente escribió sin respuesta, no solo el último mensaje
-          systemInstruction: `${buildTenantAiSystemInstructions(tenant, { latestMessage: unansweredText(recentMessages, latestMessage) })}\n\n${TICKET_ESCALATION_PROTOCOL}`,
+          systemInstruction: `${buildTenantAiSystemInstructions(tenant, { latestMessage: params.wholeChat ? customerTexts.join('\n') : unansweredText(recentMessages, latestMessage) })}\n\n${TICKET_ESCALATION_PROTOCOL}`,
           userContext: context,
           temperature: tenant.aiTemperature ?? 0.2,
           imageParts: extractImagePartsFromMessages(recentMessages),
@@ -189,12 +192,14 @@ export class TechnicalDiagnosticService {
     recentMessages: any[];
     latestMessage: string;
     customerTexts: string[];
+    wholeChat?: boolean;
   }): Promise<{ userContext: string; identifiedEquipmentId?: string }> {
     const { tenant, customer, recentMessages, latestMessage } = params;
     const [candidates, followUpTickets] = await Promise.all([
       prelookupEquipmentsFromTexts(this.prisma, tenant.id, [
         latestMessage,
-        ...params.customerTexts.slice(-3),
+        // Al evaluar todo el chat, el equipo pudo nombrarse varios mensajes atrás
+        ...params.customerTexts.slice(params.wholeChat ? -10 : -3),
       ]),
       findFollowUpTickets(this.prisma, tenant.id, customer.id),
     ]);
@@ -239,6 +244,7 @@ export class TechnicalDiagnosticService {
         : null,
       recentMessages,
       latestMessage,
+      wholeChat: params.wholeChat,
     });
     return { userContext, identifiedEquipmentId: identified?.equipmentId };
   }

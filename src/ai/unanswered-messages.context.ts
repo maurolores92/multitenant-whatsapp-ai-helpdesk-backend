@@ -53,7 +53,19 @@ export const unansweredText = (
 export const buildConversationBlocks = (
   messages: ConversationLine[],
   latestMessage: string,
+  options: { wholeChat?: boolean } = {},
 ): string[] => {
+  // Evaluación pedida por un operador: no hay un mensaje nuevo que contestar, se revisa todo el chat
+  if (options.wholeChat) {
+    return [
+      `CONVERSACIÓN A EVALUAR (mensajes más recientes, en orden):\n${messages
+        .map(
+          (m) => `${SENDER_LABEL[m.senderType] || m.senderType}: ${m.content}`,
+        )
+        .join('\n')}`,
+    ];
+  }
+
   const { history, unanswered } = splitUnansweredMessages(messages.slice(-20));
   const pendingCount = unanswered.length;
   const shownHistory = pendingCount > 1 ? history : messages.slice(-20);

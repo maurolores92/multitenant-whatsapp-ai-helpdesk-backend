@@ -180,6 +180,8 @@ export function buildCustomerConversationContext(params: {
   holidayName?: string | null;
   recentMessages: Pick<Message, 'senderType' | 'content'>[];
   latestMessage: string;
+  /** Evaluación de todo el chat (ver ChatAiEvaluationService): sin "último mensaje" que contestar. */
+  wholeChat?: boolean;
 }): string {
   const {
     customerName,
@@ -259,7 +261,9 @@ export function buildCustomerConversationContext(params: {
       ? 'Los equipos [SIN CONFIRMAR] solo coinciden con un número que escribió el cliente (puede ser una dirección, un modelo o un código): no los uses ni reveles sus datos hasta que el cliente confirme que ese número es el ID de su equipo.'
       : '',
     followUpContext || '',
-    ...buildConversationBlocks(recentMessages, latestMessage),
+    ...buildConversationBlocks(recentMessages, latestMessage, {
+      wholeChat: params.wholeChat,
+    }),
   ]
     .filter(Boolean)
     .join('\n\n');

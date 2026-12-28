@@ -77,4 +77,21 @@ describe('mensajes del cliente sin responder', () => {
     ).toBe(`${TONER}\nMUCHAS GRACIAS`);
     expect(unansweredText([customer('hola')], 'hola')).toBe('hola');
   });
+
+  it('al evaluar todo el chat no hay "último mensaje": el pedido no queda tapado por el agradecimiento', () => {
+    const blocks = buildConversationBlocks(
+      [
+        customer(TONER),
+        customer('MUCHAS GRACIAS'),
+        bot('Gracias a vos, saludos.'),
+      ],
+      'MUCHAS GRACIAS',
+      { wholeChat: true },
+    ).join('\n\n');
+
+    expect(blocks).toContain('CONVERSACIÓN A EVALUAR');
+    expect(blocks).toContain(`Cliente: ${TONER}`);
+    expect(blocks).toContain('Asistente IA: Gracias a vos, saludos.');
+    expect(blocks).not.toContain('ÚLTIMO MENSAJE DEL CLIENTE');
+  });
 });
