@@ -3,6 +3,7 @@ import {
   EquipmentCoverage,
   coverageFromEquipmentSpecs,
   coverageIncludes,
+  isRentalContract,
   resolveTicketCategory,
 } from './ticket-category.policy';
 
@@ -39,6 +40,26 @@ describe('ticket-category.policy', () => {
     });
   });
 
+  describe('isRentalContract', () => {
+    it('reconoce los alquilados por nombre o código del tipo de contrato', () => {
+      expect(isRentalContract('CLIENTE ALQUILADO 1')).toBe(true);
+      expect(isRentalContract(null, 'cliente-alquilado-2')).toBe(true);
+      expect(isRentalContract('CLIENTE ABONADO 1', 'cliente-tym-1')).toBe(
+        false,
+      );
+      expect(isRentalContract(null, undefined)).toBe(false);
+    });
+
+    it('marca como alquilado el equipo cuyo tipo de máquina lo dice', () => {
+      expect(
+        coverageFromEquipmentSpecs({
+          machineType: 'CLIENTE ALQUILADO 1',
+          includeToner: false,
+        })?.isRental,
+      ).toBe(true);
+    });
+  });
+
   describe('coverageFromEquipmentSpecs', () => {
     it('deduce TyM y Abonado del nombre del tipo de máquina', () => {
       expect(
@@ -54,6 +75,7 @@ describe('ticket-category.policy', () => {
         contractKind: ErpContractKind.SUBSCRIBER,
         includesToner: true,
         includesParts: null,
+        isRental: false,
       });
     });
   });
@@ -87,6 +109,26 @@ describe('ticket-category.policy', () => {
           hasIdentifiedEquipment: true,
         }),
       ).toBe(TicketCategory.SUPPLIES);
+    });
+
+    it('un pedido de tóner de un Alquilado queda en Soporte Técnico aunque el ERP marque que no incluye tóner', () => {
+      const rental: EquipmentCoverage = {
+        contractKind: ErpContractKind.OTHER,
+        includesToner: false,
+        includesParts: false,
+        isRental: true,
+      };
+      expect(coverageIncludes(rental, 'TONER')).toBe(true);
+      expect(coverageIncludes(rental, 'PARTS')).toBe(true);
+      expect(
+        resolveTicketCategory({
+          aiRequestedCategory: TicketCategory.SUPPLIES,
+          ticketReason: TicketReason.TONER_SUPPLIES,
+          requestedSupply: 'TONER',
+          equipmentCoverage: rental,
+          hasIdentifiedEquipment: true,
+        }),
+      ).toBe(TicketCategory.TECHNICAL_SUPPORT);
     });
 
     it('un pedido de tóner de un Full Service queda en Soporte Técnico aunque la IA pida Insumos', () => {

@@ -1,4 +1,5 @@
 import { EquipmentStatus, ErpContractKind, Prisma } from '@prisma/client';
+import { isRentalContract } from '../ai/ticket-category.policy';
 import { NormalizedErpEquipment } from './erp-mapper.helper';
 
 /** Fila lista para guardar en `ErpMachineSnapshot` (sin tenant ni vínculos locales). */
@@ -92,6 +93,8 @@ export function mapErpMachineSnapshot(
     : [];
   const mainContract = pickMainContract(contracts);
   const coverage = asRecord(row.coverage);
+  // Un alquilado ya paga todo: incluye servicio técnico, repuestos y tóner aunque el ERP no lo marque
+  const isRental = isRentalContract(contractTypeName, contractTypeSlug);
   const fixedCopies = mainContract ? Number(mainContract.fixedCopies) : NaN;
 
   return {
@@ -105,9 +108,9 @@ export function mapErpMachineSnapshot(
     contractTypeName,
     contractTypeSlug,
     contractKind: kind,
-    includesTechnicalService: coverage.technicalService === true,
-    includesParts: coverage.parts === true,
-    includesToner: coverage.toner === true,
+    includesTechnicalService: isRental || coverage.technicalService === true,
+    includesParts: isRental || coverage.parts === true,
+    includesToner: isRental || coverage.toner === true,
     contractStatus: text(mainContract?.status),
     fixedCopies: Number.isFinite(fixedCopies) ? fixedCopies : null,
     contracts:
@@ -127,7 +130,6 @@ export function mapErpMachineToEquipment(
   const snapshot = mapErpMachineSnapshot(row);
   if (!snapshot?.codClient) return null;
 
-  const coverage = asRecord(row.coverage);
   const contractType = asRecord(row.contractType);
   const displayName =
     [snapshot.brand, snapshot.model].filter(Boolean).join(' ') ||
@@ -157,9 +159,9 @@ export function mapErpMachineToEquipment(
       address: text(row.address),
       location: text(row.location),
       isColor: row.isColor === true,
-      includeTechnicalService: coverage.technicalService === true,
-      includeParts: coverage.parts === true,
-      includeToner: coverage.toner === true,
+      includeTechnicalService: snapshot.includesTechnicalService,
+      includeParts: snapshot.includesParts,
+      includeToner: snapshot.includesToner,
     },
     embeddedClient: asRecord(row.client),
   };

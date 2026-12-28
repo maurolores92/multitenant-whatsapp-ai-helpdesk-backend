@@ -23,6 +23,7 @@ import {
 import type { PrismaService } from '../prisma/prisma.service';
 import { buildBusinessScopePolicy } from './business-scope.policy';
 import { describeSnapshotCoverage } from './contract-coverage.context';
+import { isRentalContract } from './ticket-category.policy';
 import { extractEquipmentCodes } from './equipment-code.extractor';
 
 const RULE_CATEGORY_LABEL: Record<AiRuleCategory, string> = {
@@ -207,9 +208,11 @@ export function buildCustomerConversationContext(params: {
               ? [eq.contractSummary]
               : [
                   eq.machineType ? `Contrato/Tipo: ${eq.machineType}` : null,
-                  typeof eq.includeToner === 'boolean'
-                    ? `Incluye tóner: ${eq.includeToner ? 'SÍ' : 'NO'}`
-                    : null,
+                  isRentalContract(eq.machineType)
+                    ? 'Alquilado: incluye servicio técnico, repuestos y tóner'
+                    : typeof eq.includeToner === 'boolean'
+                      ? `Incluye tóner: ${eq.includeToner ? 'SÍ' : 'NO'}`
+                      : null,
                   typeof eq.hasContract === 'boolean'
                     ? `Tiene contrato: ${eq.hasContract ? 'SÍ' : 'NO'}`
                     : null,

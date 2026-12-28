@@ -3,12 +3,14 @@ import { PrismaService } from '../prisma/prisma.service';
 import {
   EquipmentCoverage,
   coverageFromEquipmentSpecs,
+  isRentalContract,
 } from './ticket-category.policy';
 
 type SnapshotCoverageFields = Pick<
   ErpMachineSnapshot,
   | 'contractKind'
   | 'contractTypeName'
+  | 'contractTypeSlug'
   | 'includesTechnicalService'
   | 'includesParts'
   | 'includesToner'
@@ -18,6 +20,7 @@ type SnapshotCoverageFields = Pick<
 const SNAPSHOT_COVERAGE_SELECT = {
   contractKind: true,
   contractTypeName: true,
+  contractTypeSlug: true,
   includesTechnicalService: true,
   includesParts: true,
   includesToner: true,
@@ -28,6 +31,10 @@ const toCoverage = (snapshot: SnapshotCoverageFields): EquipmentCoverage => ({
   contractKind: snapshot.contractKind,
   includesToner: snapshot.includesToner,
   includesParts: snapshot.includesParts,
+  isRental: isRentalContract(
+    snapshot.contractTypeName,
+    snapshot.contractTypeSlug,
+  ),
 });
 
 /** Cobertura del equipo: snapshot del ERP o, si todavía no tiene, sus `specifications`. */
@@ -91,13 +98,21 @@ const KIND_LABEL: Record<ErpContractKind, string> = {
 export function describeSnapshotCoverage(
   snapshot: SnapshotCoverageFields,
 ): string {
+  const isRental = isRentalContract(
+    snapshot.contractTypeName,
+    snapshot.contractTypeSlug,
+  );
   const parts = [
-    `Contrato: ${snapshot.contractTypeName || 'sin tipo'} (${KIND_LABEL[snapshot.contractKind]})`,
-    snapshot.contractKind === ErpContractKind.TYM
-      ? null
-      : `Incluye servicio técnico: ${yesNo(snapshot.includesTechnicalService)}, repuestos: ${yesNo(
-          snapshot.includesParts,
-        )}, tóner: ${yesNo(snapshot.includesToner)}`,
+    isRental
+      ? `Contrato: ${snapshot.contractTypeName} (Alquilado)`
+      : `Contrato: ${snapshot.contractTypeName || 'sin tipo'} (${KIND_LABEL[snapshot.contractKind]})`,
+    isRental
+      ? 'Incluye servicio técnico: SÍ, repuestos: SÍ, tóner: SÍ'
+      : snapshot.contractKind === ErpContractKind.TYM
+        ? null
+        : `Incluye servicio técnico: ${yesNo(snapshot.includesTechnicalService)}, repuestos: ${yesNo(
+            snapshot.includesParts,
+          )}, tóner: ${yesNo(snapshot.includesToner)}`,
     snapshot.contractStatus && snapshot.contractStatus !== 'ACTIVE'
       ? `Estado del contrato: ${snapshot.contractStatus === 'SUSPENDED' ? 'SUSPENDIDO' : snapshot.contractStatus}`
       : null,

@@ -10,6 +10,8 @@ export interface EquipmentCoverage {
   contractKind: ErpContractKind | null;
   includesToner: boolean | null;
   includesParts: boolean | null;
+  /** Equipo alquilado: el cliente ya paga todo, incluye tóner, repuestos y servicio técnico. */
+  isRental?: boolean;
 }
 
 /** Motivos que son una falla o un trabajo técnico: siempre van a Soporte Técnico. */
@@ -22,6 +24,16 @@ const TECHNICAL_REASONS = new Set<TicketReason>([
 
 const TYM_PATTERN = /\btym\b/i;
 const SUBSCRIBER_PATTERN = /abonado/i;
+const RENTAL_PATTERN = /alquil/i;
+
+/**
+ * true si el tipo de contrato es un alquiler ("CLIENTE ALQUILADO 1/2"). Un alquilado no paga nada
+ * aparte: incluye tóner, repuestos y servicio técnico aunque el ERP no lo marque.
+ */
+export const isRentalContract = (
+  ...labels: (string | null | undefined)[]
+): boolean =>
+  labels.some((label) => Boolean(label && RENTAL_PATTERN.test(label)));
 
 /**
  * Cobertura a partir de `equipment.specifications` (sincronizado desde /machines). Respaldo para
@@ -33,6 +45,8 @@ export const coverageFromEquipmentSpecs = (
   if (!raw || typeof raw !== 'object') return null;
   const specs = raw as Record<string, unknown>;
   const label = typeof specs.machineType === 'string' ? specs.machineType : '';
+  const code =
+    typeof specs.machineTypeCode === 'string' ? specs.machineTypeCode : null;
 
   return {
     contractKind: TYM_PATTERN.test(label)
@@ -46,18 +60,21 @@ export const coverageFromEquipmentSpecs = (
       typeof specs.includeToner === 'boolean' ? specs.includeToner : null,
     includesParts:
       typeof specs.includeParts === 'boolean' ? specs.includeParts : null,
+    isRental: isRentalContract(label, code),
   };
 };
 
 /**
  * true si el contrato del equipo incluye lo que se pide, false si no, null si no hay datos.
- * Un TyM nunca incluye insumos ni repuestos.
+ * Un alquilado siempre incluye todo; un TyM nunca incluye insumos ni repuestos; un Abonado incluye
+ * lo que marque el ERP.
  */
 export const coverageIncludes = (
   coverage: EquipmentCoverage | null | undefined,
   item: SupplyItem,
 ): boolean | null => {
   if (!coverage) return null;
+  if (coverage.isRental) return true;
   if (coverage.contractKind === ErpContractKind.TYM) return false;
   return item === 'TONER' ? coverage.includesToner : coverage.includesParts;
 };
@@ -66,7 +83,8 @@ export const coverageIncludes = (
  * Decide si un ticket generado por la IA va a Soporte Técnico o a Insumos:
  * - Una falla siempre va a Soporte Técnico, sea cual sea el contrato.
  * - Un pedido de tóner o repuesto va a Insumos si el contrato no lo incluye (TyM, Abonado que lo paga
- *   aparte) o si el contacto no está registrado; si el contrato lo incluye, va a Soporte Técnico.
+ *   aparte) o si el contacto no está registrado; si el contrato lo incluye (Alquilado, Abonado que lo
+ *   incluye), va a Soporte Técnico.
  * - Sin equipo identificado se mira el perfil del cliente: si ninguno de sus equipos lo incluye va a
  *   Insumos; si todos lo incluyen, o la mezcla no permite decidir, queda en Soporte Técnico.
  */

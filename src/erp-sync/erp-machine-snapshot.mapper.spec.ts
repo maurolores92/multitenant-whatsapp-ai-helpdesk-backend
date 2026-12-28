@@ -40,6 +40,22 @@ describe('mapErpMachineSnapshot', () => {
     });
   });
 
+  it('un alquilado incluye todo aunque el ERP no lo marque', () => {
+    const rental = mapErpMachineSnapshot({
+      ...row,
+      contractType: {
+        name: 'CLIENTE ALQUILADO 1',
+        slug: 'cliente-alquilado-1',
+      },
+      coverage: { technicalService: false, parts: false, toner: false },
+    });
+    expect(rental).toMatchObject({
+      includesTechnicalService: true,
+      includesParts: true,
+      includesToner: true,
+    });
+  });
+
   it('deduce TyM del tipo si el ERP no informa kind', () => {
     expect(
       mapErpMachineSnapshot({
