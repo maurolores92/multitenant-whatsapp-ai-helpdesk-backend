@@ -1,12 +1,10 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
-import { TicketStatus } from '@prisma/client';
 import { EscalationPayloadData } from '../../ai/ai-escalation.types';
 import { planEscalation } from '../../ai/escalation.planner';
 import { PrismaService } from '../../prisma/prisma.service';
+import { CLOSED_TICKET_STATUSES } from '../../tickets/ticket-status.constant';
 
-const OPEN_TICKET = {
-  notIn: [TicketStatus.RESOLVED, TicketStatus.CANCELLED],
-};
+const OPEN_TICKET = { notIn: CLOSED_TICKET_STATUSES };
 
 /** Datos que muestra el simulador. Solo lee: nunca crea ni modifica tickets, contactos ni equipos. */
 @Injectable()

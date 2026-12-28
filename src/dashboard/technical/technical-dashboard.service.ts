@@ -5,7 +5,6 @@ import {
   SenderType,
   TicketCategory,
   TicketPriority,
-  TicketStatus,
 } from '@prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
 import { buildAgentAreaFilter } from '../../auth/area-access.helper';
@@ -18,12 +17,12 @@ import {
 } from '../dashboard-period';
 import { loadModuleLines } from '../module-lines.query';
 import { buildConversationSeries } from './conversation-series';
+import {
+  CLOSED_TICKET_STATUSES,
+  RESOLVED_TICKET_STATUSES,
+} from '../../tickets/ticket-status.constant';
 
 const SERIES_DAYS = 30;
-const CLOSED_TICKET_STATUSES: TicketStatus[] = [
-  TicketStatus.RESOLVED,
-  TicketStatus.CANCELLED,
-];
 const URGENT_PRIORITIES: TicketPriority[] = [
   TicketPriority.CRITICAL,
   TicketPriority.HIGH,
@@ -195,7 +194,7 @@ export class TechnicalDashboardService {
       this.prisma.ticket.count({
         where: {
           ...ticketScope,
-          status: TicketStatus.RESOLVED,
+          status: { in: RESOLVED_TICKET_STATUSES },
           updatedAt: within(interval),
         },
       });

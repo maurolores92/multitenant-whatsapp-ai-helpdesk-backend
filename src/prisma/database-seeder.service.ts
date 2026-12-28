@@ -11,6 +11,7 @@ import {
 import { DEFAULT_GEMINI_MODEL } from '../ai/ai-prompt.helper';
 import { ensureDefaultTechnicalAgent } from '../agents/agents.helper';
 import { migrateLegacyOperatorRoles } from '../users/legacy-operator-role.migration';
+import { migrateTicketsWithOrderToAttended } from '../tickets/attended-status.migration';
 
 @Injectable()
 export class DatabaseSeederService implements OnApplicationBootstrap {
@@ -32,6 +33,14 @@ export class DatabaseSeederService implements OnApplicationBootstrap {
       if (migratedUsers > 0) {
         this.logger.log(
           `✔ ${migratedUsers} usuario(s) migrados a Operador de Soporte Técnico.`,
+        );
+      }
+      const attendedTickets = await migrateTicketsWithOrderToAttended(
+        this.prisma,
+      );
+      if (attendedTickets !== null) {
+        this.logger.log(
+          `✔ ${attendedTickets} ticket(s) con orden de servicio pasados a Atendida.`,
         );
       }
       await this.seedSampleCustomerAndEquipments();

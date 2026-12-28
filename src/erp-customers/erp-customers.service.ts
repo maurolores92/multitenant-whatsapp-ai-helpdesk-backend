@@ -1,10 +1,5 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
-import {
-  EquipmentStatus,
-  ErpContractKind,
-  Prisma,
-  TicketStatus,
-} from '@prisma/client';
+import { EquipmentStatus, ErpContractKind, Prisma } from '@prisma/client';
 import { AuditService } from '../audit/audit.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { ListErpCustomersDto } from './dto/list-erp-customers.dto';
@@ -17,10 +12,10 @@ import {
   toEquipmentRow,
   toSnapshotOnlyRow,
 } from './erp-customers.mapper';
+import { CLOSED_TICKET_STATUSES } from '../tickets/ticket-status.constant';
 
 const DEFAULT_PAGE_SIZE = 10;
 const RECENT_TICKETS = 10;
-const CLOSED_TICKET_STATUSES = [TicketStatus.RESOLVED, TicketStatus.CANCELLED];
 
 /**
  * Consulta de clientes, equipos y contratos tal como quedaron guardados en WhatsApp IA en la

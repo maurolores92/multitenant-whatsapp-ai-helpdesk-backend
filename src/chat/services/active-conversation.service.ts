@@ -2,13 +2,13 @@ import { Injectable, Logger } from '@nestjs/common';
 import {
   Conversation,
   ConversationStatus,
-  TicketStatus,
   WhatsAppAgent,
 } from '@prisma/client';
 import { AuditService } from '../../audit/audit.service';
 import { ConversationEventsPublisher } from '../../notifications/conversation-events.publisher';
 import { PrismaService } from '../../prisma/prisma.service';
 import { resolveInactivityAction } from '../inactive-conversation.policy';
+import { CLOSED_TICKET_STATUSES } from '../../tickets/ticket-status.constant';
 
 interface ConversationKey {
   tenantId: string;
@@ -118,7 +118,7 @@ export class ActiveConversationService {
     const ticket = await this.prisma.ticket.findFirst({
       where: {
         conversationId: conversation.id,
-        status: { notIn: [TicketStatus.RESOLVED, TicketStatus.CANCELLED] },
+        status: { notIn: CLOSED_TICKET_STATUSES },
       },
       select: { id: true },
     });

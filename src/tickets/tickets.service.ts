@@ -11,23 +11,13 @@ import {
   TicketReason,
 } from '@prisma/client';
 import { UpdateTicketDto } from './dto/update-ticket.dto';
-import { CLOSED_TICKET_STATUSES } from './ticket-status.constant';
+import {
+  CLOSED_TICKET_STATUSES,
+  resolvedAtChange,
+  statusWithServiceOrder,
+} from './ticket-status.constant';
 import { TicketConversationCloserService } from './services/ticket-conversation-closer.service';
 import { TECHNICAL_TICKETS_FILTER } from './technical-tickets.filter';
-
-/**
- * Registra cuándo el ticket pasó a Resuelto (para medir el tiempo de resolución).
- * Si se reabre, se borra; si ya estaba resuelto, no se toca.
- */
-const resolvedAtChange = (
-  currentStatus: TicketStatus,
-  nextStatus?: TicketStatus,
-) => {
-  if (!nextStatus || nextStatus === currentStatus) return {};
-  return {
-    resolvedAt: nextStatus === TicketStatus.RESOLVED ? new Date() : null,
-  };
-};
 
 @Injectable()
 export class TicketsService {
@@ -199,14 +189,20 @@ export class TicketsService {
       }
     }
 
+    // Un ticket de soporte que recibe su primera orden del ERP pasa a Atendida
+    const nextStatus =
+      current.category === TicketCategory.TECHNICAL_SUPPORT
+        ? statusWithServiceOrder(current, dto.serviceOrderNumber, dto.status)
+        : dto.status;
+
     const updated = await this.prisma.ticket.update({
       where: { id },
       data: {
         ...(dto.customerId ? { customerId: dto.customerId } : {}),
         ...(dto.equipmentId !== undefined ? { equipmentId: dto.equipmentId || null } : {}),
         ...(dto.problemTypeId !== undefined ? { problemTypeId: dto.problemTypeId || null } : {}),
-        ...(dto.status ? { status: dto.status } : {}),
-        ...resolvedAtChange(current.status, dto.status),
+        ...(nextStatus ? { status: nextStatus } : {}),
+        ...resolvedAtChange(current.status, nextStatus),
         ...(dto.priority ? { priority: dto.priority } : {}),
         ...(dto.serviceType ? { serviceType: dto.serviceType } : {}),
         ...(dto.reason ? { reason: dto.reason } : {}),
@@ -232,13 +228,13 @@ export class TicketsService {
       action: 'TICKET_UPDATED',
       entity: 'Ticket',
       entityId: id,
-      payload: dto,
+      payload: nextStatus === dto.status ? dto : { ...dto, status: nextStatus },
     });
     await this.conversationCloser.closeIfNoOpenTickets({
       tenantId,
       conversationId: current.conversationId,
       previousStatus: current.status,
-      nextStatus: dto.status,
+      nextStatus,
       actorUserId,
     });
 

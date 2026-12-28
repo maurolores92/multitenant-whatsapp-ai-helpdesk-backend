@@ -1,9 +1,4 @@
-import {
-  Ticket,
-  TicketCategory,
-  TicketReason,
-  TicketStatus,
-} from '@prisma/client';
+import { Ticket, TicketCategory, TicketReason } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { EscalationPayloadData } from './ai-escalation.types';
 import {
@@ -12,8 +7,7 @@ import {
 } from './contract-coverage.context';
 import { resolveTicketCategory } from './ticket-category.policy';
 import { isSameIssue } from './ticket-duplicate.policy';
-
-const CLOSED_STATUSES = [TicketStatus.RESOLVED, TicketStatus.CANCELLED];
+import { CLOSED_TICKET_STATUSES } from '../tickets/ticket-status.constant';
 
 export interface EscalationScope {
   tenantId: string;
@@ -71,7 +65,7 @@ const findOpenTicket = async (
   { tenantId, conversationId, data }: EscalationScope,
   issue: { category: TicketCategory; reason: TicketReason },
 ): Promise<Ticket | null> => {
-  const openWhere = { tenantId, status: { notIn: CLOSED_STATUSES } };
+  const openWhere = { tenantId, status: { notIn: CLOSED_TICKET_STATUSES } };
 
   if (data.existingTicketId) {
     const byId = await prisma.ticket.findFirst({

@@ -1,15 +1,16 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
-import {
-  MessageDeliveryStatus,
-  SenderType,
-  TicketStatus,
-} from '@prisma/client';
+import { MessageDeliveryStatus, SenderType } from '@prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
 import { AuditService } from '../../audit/audit.service';
 import { ConversationEventsPublisher } from '../../notifications/conversation-events.publisher';
 import { MetaCloudApiService } from '../../whatsapp/providers/meta-cloud-api.service';
 import { toDeliveryFields } from '../../whatsapp/message-delivery.mapper';
 import { TECHNICAL_TICKETS_FILTER } from '../technical-tickets.filter';
+import {
+  resolvedAtChange,
+  statusWithServiceOrder,
+} from '../ticket-status.constant';
+import { TicketConversationCloserService } from './ticket-conversation-closer.service';
 
 export interface ServiceOrderNoticeRequest {
   tenantId: string;
@@ -36,6 +37,7 @@ export class ServiceOrderNoticeService {
     private readonly auditService: AuditService,
     private readonly conversationEvents: ConversationEventsPublisher,
     private readonly metaCloudApi: MetaCloudApiService,
+    private readonly conversationCloser: TicketConversationCloserService,
   ) {}
 
   async notify({
@@ -65,14 +67,14 @@ export class ServiceOrderNoticeService {
     const messageToSend =
       customMessage?.trim() || buildDefaultNotice(orderNumber);
 
+    const nextStatus = statusWithServiceOrder(ticket, orderNumber);
     const updatedTicket = await this.prisma.ticket.update({
       where: { id: ticketId },
       data: {
         serviceOrderNumber: orderNumber,
-        status:
-          ticket.status === TicketStatus.OPEN
-            ? TicketStatus.IN_PROGRESS
-            : ticket.status,
+        // Su primera orden del ERP lo deja Atendida (lo sigue el área física de soporte)
+        ...(nextStatus ? { status: nextStatus } : {}),
+        ...resolvedAtChange(ticket.status, nextStatus),
       },
       include: {
         customer: true,
@@ -106,6 +108,15 @@ export class ServiceOrderNoticeService {
         message: messageToSend,
         deliveryStatus,
       },
+    });
+
+    // Se cierra después de enviar el aviso, para que el mensaje quede en el chat abierto
+    await this.conversationCloser.closeIfNoOpenTickets({
+      tenantId,
+      conversationId: ticket.conversationId,
+      previousStatus: ticket.status,
+      nextStatus,
+      actorUserId,
     });
 
     return {

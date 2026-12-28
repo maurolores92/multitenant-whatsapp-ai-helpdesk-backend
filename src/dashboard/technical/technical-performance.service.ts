@@ -1,5 +1,5 @@
 import { Injectable } from '@nestjs/common';
-import { AgentArea, TicketCategory, TicketStatus } from '@prisma/client';
+import { AgentArea, TicketCategory } from '@prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
 import { buildAgentAreaFilter } from '../../auth/area-access.helper';
 import { PERMISSIONS } from '../../auth/constants/permissions.constant';
@@ -13,6 +13,7 @@ import {
 } from './response-times';
 import { summarizeResolution } from './resolution-times';
 import { buildDemandHeatmap } from './demand-heatmap';
+import { RESOLVED_TICKET_STATUSES } from '../../tickets/ticket-status.constant';
 
 interface Interval {
   from: Date;
@@ -131,7 +132,8 @@ export class TechnicalPerformanceService {
         where: {
           tenantId,
           category,
-          status: TicketStatus.RESOLVED,
+          // Atendidos (derivados con orden de servicio) cuentan como resueltos por el sistema
+          status: { in: RESOLVED_TICKET_STATUSES },
           // Los resueltos antes de guardar resolvedAt se ubican por su última modificación
           OR: [
             { resolvedAt: { gte: from, lt: to } },

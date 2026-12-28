@@ -40,7 +40,11 @@ describe('TicketsService', () => {
         const [[open], [closed]] = findMany.mock.calls as Array<
           [{ take?: number; where: object; orderBy?: object }]
         >;
-        const closedStatuses = [TicketStatus.RESOLVED, TicketStatus.CANCELLED];
+        const closedStatuses = [
+          TicketStatus.ATTENDED,
+          TicketStatus.RESOLVED,
+          TicketStatus.CANCELLED,
+        ];
         expect(open.take).toBeUndefined();
         expect(open.where).toMatchObject({
           category,

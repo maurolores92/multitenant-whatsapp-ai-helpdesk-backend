@@ -9,7 +9,12 @@ import { PrismaService } from '../../prisma/prisma.service';
 import { AuditService } from '../../audit/audit.service';
 import { ErpServiceOrderClient } from '../../erp-sync/services/erp-service-order.client';
 import { TECHNICAL_TICKETS_FILTER } from '../technical-tickets.filter';
-import { CLOSED_TICKET_STATUSES } from '../ticket-status.constant';
+import {
+  CLOSED_TICKET_STATUSES,
+  resolvedAtChange,
+  statusWithServiceOrder,
+} from '../ticket-status.constant';
+import { TicketConversationCloserService } from './ticket-conversation-closer.service';
 import { buildErpServiceOrderRequest } from '../erp-service-order.payload';
 
 export interface ErpServiceOrderGeneration {
@@ -37,6 +42,7 @@ export class ErpServiceOrderService {
     private readonly prisma: PrismaService,
     private readonly auditService: AuditService,
     private readonly erpClient: ErpServiceOrderClient,
+    private readonly conversationCloser: TicketConversationCloserService,
   ) {}
 
   async generate({
@@ -92,9 +98,15 @@ export class ErpServiceOrderService {
       );
     }
 
+    // Con la orden generada el caso pasa al área física de soporte: queda Atendida
+    const nextStatus = statusWithServiceOrder(ticket, serviceOrderNumber);
     await this.prisma.ticket.update({
       where: { id: ticket.id },
-      data: { serviceOrderNumber },
+      data: {
+        serviceOrderNumber,
+        ...(nextStatus ? { status: nextStatus } : {}),
+        ...resolvedAtChange(ticket.status, nextStatus),
+      },
     });
 
     await this.auditService.log({
@@ -111,6 +123,14 @@ export class ErpServiceOrderService {
         machineId: request.machineId ?? null,
         codClient: request.codClient ?? null,
       },
+    });
+
+    await this.conversationCloser.closeIfNoOpenTickets({
+      tenantId,
+      conversationId: ticket.conversationId,
+      previousStatus: ticket.status,
+      nextStatus,
+      actorUserId,
     });
 
     return { serviceOrderNumber, erpOrderId: order.id, created: order.created };

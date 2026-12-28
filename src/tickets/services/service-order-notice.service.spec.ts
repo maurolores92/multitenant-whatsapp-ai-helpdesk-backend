@@ -3,6 +3,7 @@ import { AuditService } from '../../audit/audit.service';
 import { ConversationEventsPublisher } from '../../notifications/conversation-events.publisher';
 import { MetaCloudApiService } from '../../whatsapp/providers/meta-cloud-api.service';
 import { ServiceOrderNoticeService } from './service-order-notice.service';
+import { TicketConversationCloserService } from './ticket-conversation-closer.service';
 
 jest.mock('../../whatsapp/providers/meta-cloud-api.service', () => ({
   MetaCloudApiService: class {},
@@ -43,13 +44,15 @@ describe('ServiceOrderNoticeService', () => {
         .mockResolvedValue({ status: 'SENT', whatsappMessageId: 'wamid-1' }),
     };
     const events = { emit: jest.fn() };
+    const closer = { closeIfNoOpenTickets: jest.fn() };
     const service = new ServiceOrderNoticeService(
       prisma as unknown as PrismaService,
       { log: jest.fn() } as unknown as AuditService,
       events as unknown as ConversationEventsPublisher,
       meta as unknown as MetaCloudApiService,
+      closer as unknown as TicketConversationCloserService,
     );
-    return { meta, events, service };
+    return { meta, events, service, prisma, closer };
   };
   const request = {
     tenantId: 'tenant-1',
@@ -89,5 +92,34 @@ describe('ServiceOrderNoticeService', () => {
 
     expect(meta.sendTextMessage).not.toHaveBeenCalled();
     expect(result.deliveryStatus).toBeNull();
+  });
+
+  it('pasa el ticket a Atendida con su primera orden y cierra el chat después del aviso', async () => {
+    const { meta, service, prisma, closer } = build({
+      id: 'conv-1',
+      agentId: 'agent-chat',
+      customer: CHAT_CONTACT,
+    });
+
+    await service.notify(request);
+
+    expect(prisma.ticket.update).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          serviceOrderNumber: '1234',
+          status: 'ATTENDED',
+        }) as unknown,
+      }),
+    );
+    expect(closer.closeIfNoOpenTickets).toHaveBeenCalledWith({
+      tenantId: 'tenant-1',
+      conversationId: 'conv-1',
+      previousStatus: 'OPEN',
+      nextStatus: 'ATTENDED',
+      actorUserId: 'user-1',
+    });
+    expect(meta.sendTextMessage.mock.invocationCallOrder[0]).toBeLessThan(
+      closer.closeIfNoOpenTickets.mock.invocationCallOrder[0],
+    );
   });
 });

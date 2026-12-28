@@ -9,7 +9,6 @@ import {
   Message,
   ProblemType,
   SenderType,
-  TicketStatus,
 } from '@prisma/client';
 import {
   Content,
@@ -28,6 +27,7 @@ import {
 } from './contract-coverage.context';
 import { isRentalContract } from './ticket-category.policy';
 import { extractEquipmentCodes } from './equipment-code.extractor';
+import { CLOSED_TICKET_STATUSES } from '../tickets/ticket-status.constant';
 
 const RULE_CATEGORY_LABEL: Record<AiRuleCategory, string> = {
   TONE: 'Tono y Estilo',
@@ -523,9 +523,7 @@ export async function findEquipmentAndClientByCode(
         where: {
           tenantId,
           equipmentId: eq.id,
-          status: {
-            notIn: [TicketStatus.RESOLVED, TicketStatus.CANCELLED],
-          },
+          status: { notIn: CLOSED_TICKET_STATUSES },
         },
         orderBy: { createdAt: 'desc' },
         take: 3,

@@ -1,5 +1,5 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
-import { ConversationStatus, Role, TicketStatus } from '@prisma/client';
+import { ConversationStatus, Role } from '@prisma/client';
 import { randomBytes } from 'crypto';
 import * as bcrypt from 'bcryptjs';
 import { AuditService } from '../../audit/audit.service';
@@ -9,8 +9,7 @@ import {
   assertCanDeleteUser,
   deletedUserEmail,
 } from '../user-deletion.policy';
-
-const CLOSED_TICKET_STATUSES = [TicketStatus.RESOLVED, TicketStatus.CANCELLED];
+import { CLOSED_TICKET_STATUSES } from '../../tickets/ticket-status.constant';
 
 /**
  * Elimina un usuario sin borrar el historial: deja de aparecer y de poder entrar, pero su nombre sigue

@@ -1,12 +1,9 @@
 import { Prisma, TicketStatus } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
+import { CLOSED_TICKET_STATUSES } from '../tickets/ticket-status.constant';
 
 const RECENT_CLOSED_DAYS = 30;
 const MAX_TICKETS = 5;
-const CLOSED_STATUSES: TicketStatus[] = [
-  TicketStatus.RESOLVED,
-  TicketStatus.CANCELLED,
-];
 
 const STATUS_LABEL: Record<TicketStatus, string> = {
   OPEN: 'registrado, pendiente de gestión',
@@ -15,6 +12,8 @@ const STATUS_LABEL: Record<TicketStatus, string> = {
   WAITING_PARTS: 'a la espera de repuestos',
   WORKSHOP: 'equipo en taller',
   SCHEDULED_VISIT: 'visita técnica programada',
+  ATTENDED:
+    'derivado al equipo técnico con orden de servicio; el equipo técnico se comunicará para coordinar la atención',
   RESOLVED: 'resuelto',
   CANCELLED: 'cancelado',
 };
@@ -50,7 +49,7 @@ export const findFollowUpTickets = (
       tenantId,
       conversation: { customerId: contactId },
       OR: [
-        { status: { notIn: CLOSED_STATUSES } },
+        { status: { notIn: CLOSED_TICKET_STATUSES } },
         { updatedAt: { gte: closedSince } },
       ],
     },
@@ -60,16 +59,25 @@ export const findFollowUpTickets = (
   });
 };
 
+/** Encabezado del caso: un caso derivado (Atendido) no está resuelto, solo pasó al equipo técnico. */
+const describeKind = (ticket: FollowUpTicket) => {
+  if (ticket.status === TicketStatus.ATTENDED) {
+    return 'CASO DERIVADO AL EQUIPO TÉCNICO (orden de servicio generada, NO está resuelto)';
+  }
+  return CLOSED_TICKET_STATUSES.includes(ticket.status)
+    ? 'CASO CERRADO'
+    : `TICKET ABIERTO EXISTENTE [existingTicketId="${ticket.id}"]`;
+};
+
 /**
  * Lo que la IA puede contar de un caso: estado y N° de Orden de Servicio. La fecha de visita no se
  * le pasa nunca: la coordina el equipo con el cliente.
  */
 const describeTicket = (ticket: FollowUpTicket) => {
-  const isClosed = CLOSED_STATUSES.includes(ticket.status);
   const equipment = ticket.equipment?.name || ticket.reportedEquipment;
 
   return [
-    `- ${isClosed ? 'CASO CERRADO' : `TICKET ABIERTO EXISTENTE [existingTicketId="${ticket.id}"]`}`,
+    `- ${describeKind(ticket)}`,
     `motivo: ${ticket.title}`,
     equipment ? `equipo: ${equipment}` : null,
     `estado: ${STATUS_LABEL[ticket.status]}`,

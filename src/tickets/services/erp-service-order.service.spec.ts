@@ -7,6 +7,7 @@ import { PrismaService } from '../../prisma/prisma.service';
 import { AuditService } from '../../audit/audit.service';
 import { ErpServiceOrderClient } from '../../erp-sync/services/erp-service-order.client';
 import { ErpServiceOrderService } from './erp-service-order.service';
+import { TicketConversationCloserService } from './ticket-conversation-closer.service';
 
 const baseTicket = {
   id: 'ticket-1',
@@ -41,12 +42,14 @@ const build = (ticket: object | null = baseTicket) => {
       created: true,
     }),
   };
+  const closer = { closeIfNoOpenTickets: jest.fn() };
   const service = new ErpServiceOrderService(
     prisma as unknown as PrismaService,
     audit as unknown as AuditService,
     erpClient as unknown as ErpServiceOrderClient,
+    closer as unknown as TicketConversationCloserService,
   );
-  return { service, prisma, audit, erpClient };
+  return { service, prisma, audit, erpClient, closer };
 };
 
 const request = {
@@ -57,7 +60,7 @@ const request = {
 
 describe('ErpServiceOrderService', () => {
   it('crea la orden en el ERP, guarda el número en el ticket y audita', async () => {
-    const { service, prisma, audit, erpClient } = build();
+    const { service, prisma, audit, erpClient, closer } = build();
 
     const result = await service.generate(request);
 
@@ -86,8 +89,19 @@ describe('ErpServiceOrderService', () => {
     );
     expect(prisma.ticket.update).toHaveBeenCalledWith({
       where: { id: 'ticket-1' },
-      data: { serviceOrderNumber: '4521' },
+      data: {
+        serviceOrderNumber: '4521',
+        status: 'ATTENDED',
+        resolvedAt: expect.any(Date) as unknown,
+      },
     });
+    expect(closer.closeIfNoOpenTickets).toHaveBeenCalledWith(
+      expect.objectContaining({
+        tenantId: 'tenant-1',
+        previousStatus: 'OPEN',
+        nextStatus: 'ATTENDED',
+      }),
+    );
     expect(audit.log).toHaveBeenCalledWith(
       expect.objectContaining({
         tenantId: 'tenant-1',

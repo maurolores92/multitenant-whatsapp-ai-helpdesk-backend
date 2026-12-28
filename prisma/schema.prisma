@@ -73,6 +73,7 @@ enum TicketStatus {
   WAITING_PARTS
   WORKSHOP
   SCHEDULED_VISIT
+  ATTENDED // Atendida: ya tiene orden en el ERP y la sigue el área física de soporte (cuenta como resuelta)
   RESOLVED
   CANCELLED
 }

@@ -40,6 +40,17 @@ describe('buildFollowUpContext', () => {
     expect(context).not.toContain('existingTicketId');
   });
 
+  it('un caso Atendido figura como derivado con su orden, nunca como resuelto', () => {
+    const context = buildFollowUpContext([
+      { ...ticket, status: TicketStatus.ATTENDED },
+    ]);
+
+    expect(context).toContain('CASO DERIVADO AL EQUIPO TÉCNICO');
+    expect(context).toContain('NO está resuelto');
+    expect(context).toContain('50824');
+    expect(context).not.toContain('existingTicketId');
+  });
+
   it('queda vacío sin casos', () => {
     expect(buildFollowUpContext([])).toBe('');
   });
