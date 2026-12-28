@@ -25,19 +25,19 @@ const build = (due: object[]) => {
 };
 
 describe('AttendedTicketCloserScheduler', () => {
-  it('busca los Atendidos con 10 días o más desde que pasaron a Atendida', async () => {
+  it('busca los Atendidos con 7 días o más desde que pasaron a Atendida', async () => {
     const { scheduler, prisma } = build([]);
 
     await expect(scheduler.resolveExpired(NOW)).resolves.toBe(0);
 
-    expect(ATTENDED_DAYS_TO_RESOLVE).toBe(10);
+    expect(ATTENDED_DAYS_TO_RESOLVE).toBe(7);
     expect(prisma.ticket.findMany).toHaveBeenCalledWith(
       expect.objectContaining({
         where: {
           status: 'ATTENDED',
           OR: [
-            { resolvedAt: { lte: daysAgo(10) } },
-            { resolvedAt: null, updatedAt: { lte: daysAgo(10) } },
+            { resolvedAt: { lte: daysAgo(7) } },
+            { resolvedAt: null, updatedAt: { lte: daysAgo(7) } },
           ],
         },
       }),

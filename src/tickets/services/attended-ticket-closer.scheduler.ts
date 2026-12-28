@@ -5,11 +5,11 @@ import { PrismaService } from '../../prisma/prisma.service';
 import { AuditService } from '../../audit/audit.service';
 
 /** Días que un ticket queda en Atendida antes de pasar solo a Resuelta. */
-export const ATTENDED_DAYS_TO_RESOLVE = 10;
+export const ATTENDED_DAYS_TO_RESOLVE = 7;
 const DAY_MS = 24 * 60 * 60 * 1000;
 
 /**
- * Un ticket Atendido (derivado al ERP con su orden) pasa solo a Resuelto a los 10 días: desde ahí lo gestiona el
+ * Un ticket Atendido (derivado al ERP con su orden) pasa solo a Resuelto a los 7 días: desde ahí lo gestiona el
  * equipo técnico. Corre cada hora; los días se cuentan desde que pasó a Atendida (resolvedAt) y la fecha de
  * resolución se conserva. El chat ya se cerró al pasar a Atendida, así que no se toca.
  */
@@ -38,7 +38,7 @@ export class AttendedTicketCloserScheduler {
     }
   }
 
-  /** Pasa a Resuelto los Atendidos con 10 días o más. Devuelve cuántos cambió. */
+  /** Pasa a Resuelto los Atendidos con 7 días o más. Devuelve cuántos cambió. */
   async resolveExpired(now: Date): Promise<number> {
     const cutoff = new Date(now.getTime() - ATTENDED_DAYS_TO_RESOLVE * DAY_MS);
     const due = await this.prisma.ticket.findMany({
