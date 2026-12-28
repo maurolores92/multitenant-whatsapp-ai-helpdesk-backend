@@ -36,6 +36,14 @@ export class ListErpCustomersDto {
   @IsIn(['erp', 'whatsapp'])
   origin?: 'erp' | 'whatsapp';
 
+  /**
+   * Clientes del ERP con equipos (por defecto) o sin ninguno ("Sin contrato" en la pantalla). Los que
+   * ya no tienen equipos solo aparecen al pedir `without`. No aplica a los contactos de WhatsApp.
+   */
+  @IsOptional()
+  @IsIn(['with', 'without'])
+  equipment?: 'with' | 'without';
+
   /** Clientes con al menos un equipo de esta clase de contrato */
   @IsOptional()
   @IsEnum(ErpContractKind)

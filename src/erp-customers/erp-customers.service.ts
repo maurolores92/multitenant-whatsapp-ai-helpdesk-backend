@@ -31,6 +31,21 @@ const ACTIVE_EQUIPMENT: Prisma.EquipmentWhereInput = {
   status: { not: EquipmentStatus.DECOMMISSIONED },
 };
 
+/**
+ * Cliente con al menos un equipo para mostrar: uno activo, o una máquina del ERP activa que todavía
+ * no tiene equipo local (las dos se listan en el detalle).
+ */
+const HAS_EQUIPMENT: Prisma.CustomerWhereInput = {
+  OR: [
+    { equipments: { some: ACTIVE_EQUIPMENT } },
+    {
+      machineSnapshots: {
+        some: { equipmentId: null, machineStatus: { not: 'INACTIVE' } },
+      },
+    },
+  ],
+};
+
 @Injectable()
 export class ErpCustomersService {
   constructor(
@@ -255,12 +270,20 @@ export class ErpCustomersService {
   ): Prisma.CustomerWhereInput {
     const search = query.search?.trim();
     const digits = search?.replace(/\D/g, '');
+    const isErp = query.origin !== 'whatsapp';
+    const withoutEquipment = isErp && query.equipment === 'without';
 
     return {
       tenantId,
       isActive: true,
-      externalCode: query.origin === 'whatsapp' ? null : { not: null },
-      ...(query.contractKind || query.contractType
+      externalCode: isErp ? { not: null } : null,
+      // Del ERP se listan los que tienen equipos; los que ya no tienen solo con "Sin contrato"
+      ...(isErp
+        ? withoutEquipment
+          ? { NOT: HAS_EQUIPMENT }
+          : { AND: [HAS_EQUIPMENT] }
+        : {}),
+      ...(!withoutEquipment && (query.contractKind || query.contractType)
         ? {
             machineSnapshots: {
               some: {
