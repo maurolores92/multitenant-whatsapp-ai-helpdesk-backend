@@ -8,6 +8,7 @@ import { ErpSyncService } from './erp-sync.service';
 import { ErpSyncController } from './erp-sync.controller';
 import { ErpMachineSnapshotService } from './services/erp-machine-snapshot.service';
 import { ErpServiceOrderClient } from './services/erp-service-order.client';
+import { ErpAccountStatementsClient } from './services/erp-account-statements.client';
 
 const coolifyProxyDomains = new Set(
   (process.env.ERP_PROXY_DOMAINS || 'api.helpcopies.com')
@@ -46,7 +47,12 @@ const erpDnsLookup: LookupFunction = (hostname, options, callback) => {
     }),
   ],
   controllers: [ErpSyncController],
-  providers: [ErpSyncService, ErpMachineSnapshotService, ErpServiceOrderClient],
-  exports: [ErpSyncService, ErpServiceOrderClient],
+  providers: [
+    ErpSyncService,
+    ErpMachineSnapshotService,
+    ErpServiceOrderClient,
+    ErpAccountStatementsClient,
+  ],
+  exports: [ErpSyncService, ErpServiceOrderClient, ErpAccountStatementsClient],
 })
 export class ErpSyncModule {}

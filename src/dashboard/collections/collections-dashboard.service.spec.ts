@@ -7,6 +7,22 @@ const buildService = () => {
       findMany: jest.fn().mockResolvedValue([{ id: 'a1', name: 'Cobranzas' }]),
     },
     conversation: { count: jest.fn().mockResolvedValue(3) },
+    collectionAccount: {
+      groupBy: jest.fn().mockResolvedValue([
+        { company: 'HC', _sum: { balance: 1500.5 } },
+        { company: 'BK', _sum: { balance: 200 } },
+      ]),
+      findMany: jest
+        .fn()
+        .mockResolvedValue([{ clientCode: 'C1' }, { clientCode: 'C2' }]),
+    },
+    collectionSyncState: {
+      findMany: jest
+        .fn()
+        .mockResolvedValue([
+          { company: 'HC', lastSuccessAt: new Date('2026-12-28T03:30:00Z') },
+        ]),
+    },
   };
   return {
     service: new CollectionsDashboardService(prisma as never),
@@ -15,7 +31,7 @@ const buildService = () => {
 };
 
 describe('CollectionsDashboardService', () => {
-  it('muestra la línea y los chats en espera de Cobranzas; la cartera queda pendiente del ERP', async () => {
+  it('muestra la línea, los chats en espera y la cartera de HC y BK por separado', async () => {
     const { service, prisma } = buildService();
 
     const result = await service.getSummary('tenant-1', {
@@ -24,7 +40,13 @@ describe('CollectionsDashboardService', () => {
 
     expect(result.lines).toEqual([{ id: 'a1', name: 'Cobranzas' }]);
     expect(result.chats).toEqual({ waiting: 3 });
-    expect(result.portfolio).toBeNull();
+    expect(result.portfolio).toEqual({
+      hcBalance: 1500.5,
+      bkBalance: 200,
+      totalBalance: 1700.5,
+      debtorsCount: 2,
+      syncedAt: { hc: '2026-12-28T03:30:00.000Z', bk: null },
+    });
     expect(prisma.conversation.count).toHaveBeenCalledWith({
       where: {
         tenantId: 'tenant-1',
@@ -34,7 +56,7 @@ describe('CollectionsDashboardService', () => {
     });
   });
 
-  it('sin el permiso de chats de Cobranzas no muestra línea ni chats', async () => {
+  it('sin permisos de Cobranzas no muestra línea, chats ni cartera', async () => {
     const { service, prisma } = buildService();
 
     const result = await service.getSummary('tenant-1', {
@@ -44,6 +66,8 @@ describe('CollectionsDashboardService', () => {
 
     expect(result.lines).toBeNull();
     expect(result.chats).toBeNull();
+    expect(result.portfolio).toBeNull();
     expect(prisma.conversation.count).not.toHaveBeenCalled();
+    expect(prisma.collectionAccount.groupBy).not.toHaveBeenCalled();
   });
 });

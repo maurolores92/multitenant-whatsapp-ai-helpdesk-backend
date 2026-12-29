@@ -180,6 +180,8 @@ model Tenant {
   companyHolidays            CompanyHoliday[]
   equipmentCoverageOverrides EquipmentCoverageOverride[]
   conversationHandoffs       ConversationHandoff[]
+  collectionAccounts         CollectionAccount[]
+  collectionSyncStates       CollectionSyncState[]
 
   @@map("tenants")
 }
@@ -951,4 +953,82 @@ model EquipmentCoverageOverride {
 
   @@index([tenantId])
   @@map("equipment_coverage_overrides")
+}
+
+// ----------------------------------------------------
+// COBRANZAS (estados de cuenta del ERP, copia diaria de solo lectura)
+// ----------------------------------------------------
+
+// Base de Tango de la que sale la deuda: HelpCopies (HC) o Backup (BK)
+enum CollectionCompany {
+  HC
+  BK
+}
+
+// Estado de cuenta de un cliente con deuda en una empresa (HC o BK). Se reemplaza en cada sincronización.
+model CollectionAccount {
+  id       String @id @default(uuid())
+  tenantId String
+  tenant   Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  company    CollectionCompany
+  clientCode String // COD_CLIENT de Tango (sin espacios)
+
+  businessName String
+  tradeName    String?
+  cuit         String?
+  phone        String? // TELEFONO_1 de Tango: solo referencia, no es el contacto de cobranza
+  email        String?
+
+  balance      Decimal   @db.Decimal(15, 2) // Saldo de cuenta corriente en Tango (SALDO_CC): lo que debe
+  pendingTotal Decimal   @db.Decimal(15, 2) // Suma de los saldos de sus comprobantes pendientes
+  oldestDueAt  DateTime? // Vencimiento más antiguo entre sus comprobantes pendientes
+
+  syncedAt  DateTime
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  invoices CollectionInvoice[]
+
+  @@unique([tenantId, company, clientCode])
+  @@index([tenantId, clientCode])
+  @@map("collection_accounts")
+}
+
+// Comprobante pendiente de cobro (factura o nota de débito) con sus renglones
+model CollectionInvoice {
+  id        String            @id @default(uuid())
+  accountId String
+  account   CollectionAccount @relation(fields: [accountId], references: [id], onDelete: Cascade)
+
+  voucherType   String // FAC, N/D
+  voucherNumber String
+  issuedAt      DateTime?
+  dueAt         DateTime?
+  amount        Decimal   @db.Decimal(15, 2) // Importe total del comprobante
+  paidAmount    Decimal   @db.Decimal(15, 2) // Lo imputado por recibos o notas de crédito
+  pendingAmount Decimal   @db.Decimal(15, 2) // Lo que falta cobrar
+  status        String // Estado en Tango: PEN (pendiente) o *** (parcialmente cancelado)
+
+  // Renglones: [{ code, description, quantity, unitPrice, discountPercent, netAmount }]
+  items Json
+
+  @@index([accountId])
+  @@map("collection_invoices")
+}
+
+// Resultado de la última sincronización de estados de cuenta de cada empresa
+model CollectionSyncState {
+  id       String @id @default(uuid())
+  tenantId String
+  tenant   Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  company       CollectionCompany
+  lastAttemptAt DateTime?
+  lastSuccessAt DateTime?
+  lastError     String?
+  accountsCount Int               @default(0)
+
+  @@unique([tenantId, company])
+  @@map("collection_sync_states")
 }

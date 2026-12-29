@@ -1,4 +1,4 @@
-import { Controller, Get, UseGuards } from '@nestjs/common';
+import { Controller, Get, Param, UseGuards } from '@nestjs/common';
 import { AgentArea } from '@prisma/client';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { PermissionsGuard } from '../auth/guards/permissions.guard';
@@ -16,10 +16,20 @@ import { CollectionsDebtorsService } from './collections-debtors.service';
 export class CollectionsController {
   constructor(private readonly debtors: CollectionsDebtorsService) {}
 
-  /** Clientes del ERP con deuda. */
+  /** Clientes del ERP con deuda, con el saldo de HC y de BK por separado. */
   @Get('debtors')
   @RequirePermissions(PERMISSIONS.VIEW_COLLECTIONS_DEBTORS)
   listDebtors(@CurrentTenant() tenantId: string) {
     return this.debtors.list(tenantId);
+  }
+
+  /** Estado de cuenta de un cliente: facturas pendientes e ítems, por empresa. */
+  @Get('debtors/:clientCode')
+  @RequirePermissions(PERMISSIONS.VIEW_COLLECTIONS_DEBTORS)
+  getDebtor(
+    @CurrentTenant() tenantId: string,
+    @Param('clientCode') clientCode: string,
+  ) {
+    return this.debtors.detail(tenantId, clientCode);
   }
 }

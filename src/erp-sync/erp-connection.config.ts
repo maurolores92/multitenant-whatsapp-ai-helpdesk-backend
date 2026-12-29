@@ -17,6 +17,8 @@ export const ERP_SYNC_ENDPOINTS = {
   customers: '/integrations/whatsapp/clients',
   equipments: '/integrations/whatsapp/machines',
   problems: '/integrations/whatsapp/problems',
+  /** Estados de cuenta de clientes con deuda (módulo Cobranzas), por empresa: ?company=HC|BK */
+  accountStatements: '/integrations/whatsapp/account-statements',
 } as const;
 
 /** Alta de órdenes de servicio (botón "Generar orden en ERP"), con su propia clave. */
