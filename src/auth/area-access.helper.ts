@@ -8,6 +8,7 @@ import { AgentArea, Role } from '@prisma/client';
 export const ASSIGNABLE_AREAS: AgentArea[] = [
   AgentArea.TECHNICAL_SERVICE,
   AgentArea.ACCOUNTING,
+  AgentArea.COLLECTIONS,
 ];
 
 /** Roles que se pueden asignar desde la gestión de usuarios. */

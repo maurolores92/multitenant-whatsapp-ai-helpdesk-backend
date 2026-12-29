@@ -20,6 +20,7 @@ import { ScheduleModule } from '@nestjs/schedule';
 import { AccountingOutreachModule } from './accounting-outreach/accounting-outreach.module';
 import { DashboardModule } from './dashboard/dashboard.module';
 import { VipContactsModule } from './vip-contacts/vip-contacts.module';
+import { CollectionsModule } from './collections/collections.module';
 import { ErpCustomersModule } from './erp-customers/erp-customers.module';
 import { SecurityModule } from './security/security.module';
 
@@ -44,6 +45,7 @@ import { SecurityModule } from './security/security.module';
     AccountingOutreachModule,
     DashboardModule,
     VipContactsModule,
+    CollectionsModule,
     ErpCustomersModule,
     SecurityModule,
   ],

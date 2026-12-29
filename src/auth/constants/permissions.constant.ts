@@ -15,6 +15,13 @@ export const PERMISSIONS = {
   MANAGE_ACCOUNTING_WHATSAPP: 'MANAGE_ACCOUNTING_WHATSAPP',
   MANAGE_ACCOUNTING_OUTREACH: 'MANAGE_ACCOUNTING_OUTREACH',
 
+  // Módulo Cobranzas
+  ACCESS_COLLECTIONS_CHATS: 'ACCESS_COLLECTIONS_CHATS',
+  VIEW_COLLECTIONS_DEBTORS: 'VIEW_COLLECTIONS_DEBTORS',
+  MANAGE_COLLECTIONS_WHATSAPP: 'MANAGE_COLLECTIONS_WHATSAPP',
+  MANAGE_COLLECTIONS_AI: 'MANAGE_COLLECTIONS_AI',
+  MANAGE_COLLECTIONS_SYNC: 'MANAGE_COLLECTIONS_SYNC',
+
   // Conversaciones y Chat WhatsApp
   READ_CHATS: 'READ_CHATS',
   SEND_CHAT_MESSAGE: 'SEND_CHAT_MESSAGE',
@@ -107,6 +114,40 @@ export const PERMISSION_DEFINITIONS = [
     description:
       'Permite configurar los envíos programados mensuales de Contadores',
     category: 'accounting',
+  },
+  {
+    code: PERMISSIONS.ACCESS_COLLECTIONS_CHATS,
+    name: 'Chats de Cobranzas',
+    description: 'Permite ver y responder los chats de la línea de Cobranzas',
+    category: 'collections',
+  },
+  {
+    code: PERMISSIONS.VIEW_COLLECTIONS_DEBTORS,
+    name: 'Clientes con deuda',
+    description:
+      'Permite ver el listado de clientes del ERP con deuda y su estado de cuenta',
+    category: 'collections',
+  },
+  {
+    code: PERMISSIONS.MANAGE_COLLECTIONS_WHATSAPP,
+    name: 'Configurar WhatsApp (Cobranzas)',
+    description:
+      'Permite configurar la línea de WhatsApp (Meta Cloud API) de Cobranzas',
+    category: 'collections',
+  },
+  {
+    code: PERMISSIONS.MANAGE_COLLECTIONS_AI,
+    name: 'Agente IA (Cobranzas)',
+    description:
+      'Permite editar prompts, reglas, base de conocimiento y simular el agente de Cobranzas',
+    category: 'collections',
+  },
+  {
+    code: PERMISSIONS.MANAGE_COLLECTIONS_SYNC,
+    name: 'Sincronizar estados de cuenta',
+    description:
+      'Permite configurar y ejecutar la sincronización de estados de cuenta con HelpCopies ERP',
+    category: 'collections',
   },
   {
     code: PERMISSIONS.READ_CHATS,
@@ -213,9 +254,18 @@ export const ACCOUNTING_BUNDLE: PermissionCode[] = [
   PERMISSIONS.MANAGE_ACCOUNTING_OUTREACH,
 ];
 
+export const COLLECTIONS_BUNDLE: PermissionCode[] = [
+  PERMISSIONS.ACCESS_COLLECTIONS_CHATS,
+  PERMISSIONS.VIEW_COLLECTIONS_DEBTORS,
+  PERMISSIONS.MANAGE_COLLECTIONS_WHATSAPP,
+  PERMISSIONS.MANAGE_COLLECTIONS_AI,
+  PERMISSIONS.MANAGE_COLLECTIONS_SYNC,
+];
+
 /** Permisos que habilitan configurar y entrenar la IA de algún módulo. */
 export const AI_TRAINING_PERMISSIONS: PermissionCode[] = [
   PERMISSIONS.MANAGE_TECHNICAL_AI,
+  PERMISSIONS.MANAGE_COLLECTIONS_AI,
 ];
 
 /**
@@ -237,6 +287,8 @@ export const MODULE_CONFIG_PERMISSIONS: PermissionCode[] = [
   PERMISSIONS.MANAGE_VIP_CONTACTS,
   PERMISSIONS.MANAGE_ACCOUNTING_WHATSAPP,
   PERMISSIONS.MANAGE_ACCOUNTING_OUTREACH,
+  PERMISSIONS.MANAGE_COLLECTIONS_WHATSAPP,
+  PERMISSIONS.MANAGE_COLLECTIONS_SYNC,
 ];
 
 /**
@@ -246,6 +298,7 @@ export const MODULE_CONFIG_PERMISSIONS: PermissionCode[] = [
 export const OPERATOR_BUNDLE: PermissionCode[] = [
   ...TECHNICAL_SERVICE_BUNDLE,
   ...ACCOUNTING_BUNDLE,
+  ...COLLECTIONS_BUNDLE,
 ].filter((code) => !MODULE_CONFIG_PERMISSIONS.includes(code));
 
 export const ROLE_DEFAULT_PERMISSIONS: Record<Role, PermissionCode[]> = {

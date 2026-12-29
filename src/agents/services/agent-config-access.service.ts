@@ -20,6 +20,7 @@ const WHATSAPP_PERMISSION_BY_AREA: Partial<Record<AgentArea, PermissionCode>> =
   {
     [AgentArea.TECHNICAL_SERVICE]: PERMISSIONS.MANAGE_TECHNICAL_WHATSAPP,
     [AgentArea.ACCOUNTING]: PERMISSIONS.MANAGE_ACCOUNTING_WHATSAPP,
+    [AgentArea.COLLECTIONS]: PERMISSIONS.MANAGE_COLLECTIONS_WHATSAPP,
   };
 
 /** Permiso requerido para configurar la línea de WhatsApp de un módulo. */

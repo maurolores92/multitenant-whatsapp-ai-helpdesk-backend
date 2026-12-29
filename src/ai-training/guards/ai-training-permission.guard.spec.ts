@@ -80,4 +80,29 @@ describe('AiTrainingPermissionGuard', () => {
 
     expect(result).toBe(true);
   });
+
+  it('entrenar la IA de Cobranzas exige su propio permiso, no el técnico', async () => {
+    const guard = buildGuard();
+    const collectionsTrainer = {
+      role: 'OPERATOR',
+      permissions: [PERMISSIONS.MANAGE_COLLECTIONS_AI],
+    };
+
+    await expect(
+      guard.canActivate(
+        contextFor({
+          user: collectionsTrainer,
+          query: { area: AgentArea.COLLECTIONS },
+        }),
+      ),
+    ).resolves.toBe(true);
+    await expect(
+      guard.canActivate(
+        contextFor({
+          user: technicalTrainer,
+          query: { area: AgentArea.COLLECTIONS },
+        }),
+      ),
+    ).rejects.toThrow('MANAGE_COLLECTIONS_AI');
+  });
 });

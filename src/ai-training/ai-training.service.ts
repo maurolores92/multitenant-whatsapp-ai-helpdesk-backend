@@ -1,4 +1,5 @@
 import {
+  BadRequestException,
   Injectable,
   NotFoundException,
   Logger,
@@ -13,6 +14,7 @@ import { CreateAiExampleDto } from './dto/ai-example.dto';
 import { AgentArea } from '@prisma/client';
 import { resolveGeminiModel } from '../ai/ai-prompt.helper';
 import { resolveTrainingAgent } from '../agents/training-agent.resolver';
+import { AI_LOCKED_MESSAGE, isAiLockedArea } from '../ai/ai-locked-areas.policy';
 
 export interface AgentScopeOptions {
   agentId?: string;
@@ -122,6 +124,9 @@ export class AiTrainingService {
       updateData.aiSystemPrompt = dto.aiSystemPrompt.trim() || null;
     }
     if (dto.aiEnabled !== undefined) {
+      if (dto.aiEnabled && isAiLockedArea(agent.area)) {
+        throw new BadRequestException(AI_LOCKED_MESSAGE);
+      }
       updateData.aiEnabled = dto.aiEnabled;
     }
     if (dto.aiContextHours !== undefined) {

@@ -57,3 +57,26 @@ describe('resolveChatAreas', () => {
     expect(act).toThrow(ForbiddenException);
   });
 });
+
+describe('chats de Cobranzas', () => {
+  it('se abren con su único permiso y solo si el operador tiene el módulo', () => {
+    const user = {
+      role: 'OPERATOR',
+      areas: [AgentArea.TECHNICAL_SERVICE, AgentArea.COLLECTIONS],
+      permissions: [PERMISSIONS.ACCESS_COLLECTIONS_CHATS],
+    };
+
+    expect(resolveChatAreas(user, PERMISSIONS.READ_CHATS)).toEqual([
+      AgentArea.COLLECTIONS,
+    ]);
+    expect(resolveChatAreas(user, PERMISSIONS.SEND_CHAT_MESSAGE)).toEqual([
+      AgentArea.COLLECTIONS,
+    ]);
+    expect(
+      resolveChatAreas(
+        { ...user, areas: [AgentArea.TECHNICAL_SERVICE] },
+        PERMISSIONS.READ_CHATS,
+      ),
+    ).toEqual([]);
+  });
+});

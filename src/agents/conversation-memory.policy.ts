@@ -9,6 +9,7 @@ import { AgentArea } from '@prisma/client';
 export const CONVERSATION_MEMORY_AREAS: readonly AgentArea[] = [
   AgentArea.TECHNICAL_SERVICE,
   AgentArea.ACCOUNTING,
+  AgentArea.COLLECTIONS,
 ];
 
 export const hasConversationMemory = (area?: AgentArea | null): boolean =>

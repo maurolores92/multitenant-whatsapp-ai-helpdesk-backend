@@ -123,6 +123,7 @@ enum ErpAuthType {
 enum AgentArea {
   TECHNICAL_SERVICE
   ACCOUNTING
+  COLLECTIONS // Cobranzas: la IA gestiona el cobro a clientes del ERP con deuda
   GENERAL
 }
 

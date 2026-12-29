@@ -18,8 +18,14 @@ import {
 /** Módulos sin IA: Contadores solo envía plantillas de Meta y una respuesta automática fija. */
 const AREAS_WITHOUT_AI: readonly AgentArea[] = [AgentArea.ACCOUNTING];
 
-/** Permiso para entrenar la IA de los módulos que la usan (Soporte Técnico, General y registros previos). */
-const TRAINING_PERMISSION: PermissionCode = PERMISSIONS.MANAGE_TECHNICAL_AI;
+/** Permiso para entrenar la IA de cada módulo: Cobranzas tiene el suyo; el resto (Soporte Técnico, General y registros previos) usa el técnico. */
+const TRAINING_PERMISSION_BY_AREA: Partial<Record<AgentArea, PermissionCode>> =
+  {
+    [AgentArea.COLLECTIONS]: PERMISSIONS.MANAGE_COLLECTIONS_AI,
+  };
+
+export const trainingPermissionFor = (area: AgentArea): PermissionCode =>
+  TRAINING_PERMISSION_BY_AREA[area] ?? PERMISSIONS.MANAGE_TECHNICAL_AI;
 
 /**
  * Exige el permiso de entrenamiento de IA según el módulo al que apunta la petición.
@@ -46,9 +52,10 @@ export class AiTrainingPermissionGuard implements CanActivate {
     }
     if (user.role === Role.SUPER_ADMIN) return true;
 
-    if (!(user.permissions ?? []).includes(TRAINING_PERMISSION)) {
+    const required = trainingPermissionFor(area);
+    if (!(user.permissions ?? []).includes(required)) {
       throw new ForbiddenException(
-        `Permiso denegado. Se requiere: [${TRAINING_PERMISSION}]`,
+        `Permiso denegado. Se requiere: [${required}]`,
       );
     }
     return true;

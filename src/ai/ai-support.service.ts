@@ -7,6 +7,7 @@ import {
 } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { openHandoff } from '../chat/conversation-handoff.recorder';
+import { isAiLockedArea } from './ai-locked-areas.policy';
 import { ConversationEventsPublisher } from '../notifications/conversation-events.publisher';
 import {
   buildTenantAiSystemInstructions,
@@ -90,8 +91,8 @@ export class AiSupportService {
     if (!customer || !profile) return null;
     const { ai: effectiveAi, agent: agentWithTraining } = profile;
 
-    // Si la IA del agente está desactivada, deriva directo a cola humana de inmediato
-    if (!effectiveAi.aiEnabled) {
+    // Si la IA del agente está desactivada (o su módulo aún no la habilita), deriva directo a cola humana
+    if (!effectiveAi.aiEnabled || isAiLockedArea(resolvedAgent?.area)) {
       await this.prisma.conversation.update({
         where: { id: conversationId },
         data: { status: ConversationStatus.WAITING_AGENT },

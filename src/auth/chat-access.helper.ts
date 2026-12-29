@@ -16,16 +16,21 @@ export interface ChatUser {
   permissions?: string[] | null;
 }
 
+/** Módulos con un único permiso para ver y responder sus chats. */
+const SINGLE_CHAT_PERMISSION: Partial<Record<AgentArea, PermissionCode>> = {
+  [AgentArea.ACCOUNTING]: PERMISSIONS.ACCESS_ACCOUNTING_CHATS,
+  [AgentArea.COLLECTIONS]: PERMISSIONS.ACCESS_COLLECTIONS_CHATS,
+};
+
 /**
  * Permiso que habilita una acción de chat en un módulo:
- * - Contadores: un único permiso para ver y responder sus chats.
+ * - Contadores y Cobranzas: un único permiso para ver y responder sus chats.
  * - Soporte Técnico (y registros sin área): el permiso específico de cada acción, como siempre.
  */
 const requiredChatPermission = (
   area: AgentArea,
   action: ChatAction,
-): PermissionCode =>
-  area === AgentArea.ACCOUNTING ? PERMISSIONS.ACCESS_ACCOUNTING_CHATS : action;
+): PermissionCode => SINGLE_CHAT_PERMISSION[area] ?? action;
 
 /** Módulos cuyos chats puede usar el usuario para una acción (dentro de sus áreas asignadas). */
 export const resolveChatAreas = (
