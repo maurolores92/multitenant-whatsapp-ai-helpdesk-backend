@@ -3,6 +3,7 @@ import {
   argentinaInstant,
   parseTimeOfDay,
 } from '../../accounting-outreach/argentina-clock';
+import { campaignWindow } from '../../accounting-outreach/outreach-schedule.policy';
 
 export type CampaignPhase =
   'NOT_CONFIGURED' | 'DISABLED' | 'UPCOMING' | 'RUNNING' | 'FINISHED';
@@ -36,10 +37,10 @@ const findNextSend = (
   times: number[],
 ): Date | null => {
   if (times.length === 0) return null;
-  const lastDay = config.firstSendDay + config.sendDays - 1;
+  const { firstDay, lastDay } = campaignWindow(config, clock.monthKey);
 
-  if (clock.day < config.firstSendDay)
-    return argentinaInstant(clock.monthKey, config.firstSendDay, times[0]);
+  if (clock.day < firstDay)
+    return argentinaInstant(clock.monthKey, firstDay, times[0]);
   if (clock.day <= lastDay) {
     const laterToday = times.find((minutes) => minutes > clock.minutes);
     if (laterToday !== undefined)
@@ -47,9 +48,10 @@ const findNextSend = (
     if (clock.day < lastDay)
       return argentinaInstant(clock.monthKey, clock.day + 1, times[0]);
   }
+  const nextMonth = nextMonthKey(clock.monthKey);
   return argentinaInstant(
-    nextMonthKey(clock.monthKey),
-    config.firstSendDay,
+    nextMonth,
+    campaignWindow(config, nextMonth).firstDay,
     times[0],
   );
 };
@@ -60,8 +62,8 @@ const resolvePhase = (
 ): CampaignPhase => {
   if (!config) return 'NOT_CONFIGURED';
   if (!config.isEnabled) return 'DISABLED';
-  const lastDay = config.firstSendDay + config.sendDays - 1;
-  if (clock.day < config.firstSendDay) return 'UPCOMING';
+  const { firstDay, lastDay } = campaignWindow(config, clock.monthKey);
+  if (clock.day < firstDay) return 'UPCOMING';
   return clock.day <= lastDay ? 'RUNNING' : 'FINISHED';
 };
 
@@ -72,11 +74,13 @@ export const resolveCampaignStatus = (
 ) => {
   const phase = resolvePhase(config, clock);
   if (!config) return { phase, nextSendAt: null, hasError: false };
+  // Días de este mes (en meses cortos la campaña se adelanta)
+  const { firstDay, lastDay } = campaignWindow(config, clock.monthKey);
 
   return {
     phase,
-    firstSendDay: config.firstSendDay,
-    lastDay: config.firstSendDay + config.sendDays - 1,
+    firstSendDay: firstDay,
+    lastDay,
     sendDays: config.sendDays,
     sendTimes: config.sendTimes,
     nextSendAt: config.isEnabled

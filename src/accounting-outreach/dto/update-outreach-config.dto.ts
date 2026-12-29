@@ -41,10 +41,10 @@ export class UpdateOutreachConfigDto {
   @IsBoolean()
   isEnabled: boolean;
 
-  /** Hasta el 28 para que exista en todos los meses */
+  /** 1 a 31; en los meses más cortos la campaña se adelanta para terminar el último día */
   @IsInt()
   @Min(1)
-  @Max(28)
+  @Max(31)
   firstSendDay: number;
 
   /** Días de la campaña; los mensajes avanzan de a uno por horario de envío */

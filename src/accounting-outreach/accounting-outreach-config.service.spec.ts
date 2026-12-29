@@ -116,16 +116,16 @@ describe('AccountingOutreachConfigService', () => {
     expect(upsertArgs.update.messages.insistences).toHaveLength(1);
   });
 
-  it('debe rechazar horarios repetidos o una campaña que pasa del día 28', async () => {
+  it('debe rechazar horarios repetidos o una campaña que pasa del día 31', async () => {
     const { prisma, service } = build(AgentArea.ACCOUNTING);
     const repeated = { ...DTO, sendTimes: ['09:00', '09:00'] };
-    const tooLong = { ...DTO, firstSendDay: 27, sendDays: 4 };
+    const tooLong = { ...DTO, firstSendDay: 30, sendDays: 4 };
 
     const repeatedAct = service.updateConfig('tenant-1', 'agent-1', repeated);
     const tooLongAct = service.updateConfig('tenant-1', 'agent-1', tooLong);
 
     await expect(repeatedAct).rejects.toThrow('repetidos');
-    await expect(tooLongAct).rejects.toThrow('terminaría el día 30');
+    await expect(tooLongAct).rejects.toThrow('terminaría el día 33');
     expect(prisma.accountingOutreachConfig.upsert).not.toHaveBeenCalled();
   });
 

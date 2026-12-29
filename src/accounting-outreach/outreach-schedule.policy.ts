@@ -1,6 +1,7 @@
 import {
   ArgentinaClock,
   argentinaInstant,
+  daysInMonth,
   parseTimeOfDay,
   readArgentinaClock,
 } from './argentina-clock';
@@ -30,6 +31,30 @@ export interface OutreachClientState {
   optedOutAt?: Date | null;
 }
 
+/** Día más alto que se puede elegir para la campaña: tiene que entrar en un mes de 31 días. */
+export const MAX_CAMPAIGN_DAY = 31;
+
+/**
+ * Días de la campaña en un mes dado. Si el mes es más corto que el último día configurado
+ * (ej. del 29 al 31 en febrero), la campaña se adelanta para terminar el último día del mes,
+ * con la misma cantidad de días.
+ */
+export const campaignWindow = (
+  settings: Pick<OutreachScheduleSettings, 'firstSendDay' | 'sendDays'>,
+  monthKey: string,
+): { firstDay: number; lastDay: number } => {
+  const monthDays = daysInMonth(monthKey);
+  const lastDay = Math.min(
+    settings.firstSendDay + settings.sendDays - 1,
+    monthDays,
+  );
+  const firstDay = Math.max(
+    1,
+    Math.min(settings.firstSendDay, lastDay - settings.sendDays + 1),
+  );
+  return { firstDay, lastDay };
+};
+
 export type OutreachDecision =
   { kind: 'INITIAL' } | { kind: 'INSISTENCE'; insistenceNumber: number } | null;
 
@@ -50,7 +75,8 @@ const latestReachedSlot = (
  * - Inactivos, dados de baja, quienes ya mandaron el contador este mes o de otro ciclo: nada.
  * - Si respondió hoy sin mandar el contador: nada por hoy; al día siguiente se le vuelve a escribir.
  *   Si un operador vuelve "Respondió" a No, se le escribe en el próximo horario aunque haya respondido hoy.
- * - La campaña dura `sendDays` días desde `firstSendDay` y se escribe en cada horario configurado
+ * - La campaña dura `sendDays` días desde `firstSendDay` (en meses cortos se adelanta, ver campaignWindow)
+ *   y se escribe en cada horario configurado
  *   (ej. 09:00, 13:00 y 17:00) mientras el cliente no responda.
  * - Cada horario manda el mensaje siguiente: 1.º inicial, 2.º insistencia nivel 1, 3.º insistencia nivel 2, etc.
  *   No hay tope de mensajes: el límite son los horarios configurados.
@@ -77,9 +103,8 @@ export const decideOutreach = (
   )
     return null;
 
-  const campaignDayIndex = clock.day - settings.firstSendDay;
-  if (campaignDayIndex < 0 || campaignDayIndex >= settings.sendDays)
-    return null;
+  const { firstDay, lastDay } = campaignWindow(settings, clock.monthKey);
+  if (clock.day < firstDay || clock.day > lastDay) return null;
 
   const slotMinutes = latestReachedSlot(settings.sendTimes, clock);
   if (slotMinutes === null) return null;

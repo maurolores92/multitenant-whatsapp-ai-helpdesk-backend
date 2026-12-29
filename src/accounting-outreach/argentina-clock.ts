@@ -45,6 +45,12 @@ export const argentinaInstant = (
   );
 };
 
+/** Cantidad de días de un mes "aaaa-mm" (28 a 31). */
+export const daysInMonth = (monthKey: string): number => {
+  const [year, month] = monthKey.split('-').map(Number);
+  return new Date(Date.UTC(year, month, 0)).getUTCDate();
+};
+
 /** "09:30" -> 570. Devuelve null si el formato no es HH:mm válido. */
 export const parseTimeOfDay = (value: string): number | null => {
   const match = /^([01]\d|2[0-3]):([0-5]\d)$/.exec(value.trim());

@@ -14,6 +14,7 @@ import {
   parseOutreachMessages,
 } from './outreach-messages';
 import { UpdateOutreachConfigDto } from './dto/update-outreach-config.dto';
+import { MAX_CAMPAIGN_DAY } from './outreach-schedule.policy';
 
 const DEFAULT_CONFIG = {
   isEnabled: false,
@@ -24,16 +25,19 @@ const DEFAULT_CONFIG = {
   lastRunSummary: null,
 };
 
-/** Horarios sin repetir y en orden; la campaña tiene que terminar dentro del mes (hasta el día 28). */
+/**
+ * Horarios sin repetir y en orden; la campaña tiene que entrar en un mes de 31 días. En los meses
+ * más cortos se adelanta para terminar el último día (ver campaignWindow).
+ */
 const normalizeSchedule = (dto: UpdateOutreachConfigDto) => {
   const sendTimes = [...new Set(dto.sendTimes)].sort();
   if (sendTimes.length !== dto.sendTimes.length) {
     throw new BadRequestException('Hay horarios de envío repetidos');
   }
   const lastDay = dto.firstSendDay + dto.sendDays - 1;
-  if (lastDay > 28) {
+  if (lastDay > MAX_CAMPAIGN_DAY) {
     throw new BadRequestException(
-      `La campaña terminaría el día ${lastDay}: debe terminar a más tardar el día 28`,
+      `La campaña terminaría el día ${lastDay}: debe terminar a más tardar el día ${MAX_CAMPAIGN_DAY}`,
     );
   }
   return sendTimes;

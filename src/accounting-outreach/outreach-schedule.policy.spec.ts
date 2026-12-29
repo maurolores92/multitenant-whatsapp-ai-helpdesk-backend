@@ -1,5 +1,6 @@
 import { readArgentinaClock } from './argentina-clock';
 import {
+  campaignWindow,
   decideOutreach,
   OutreachClientState,
   OutreachScheduleSettings,
@@ -157,5 +158,48 @@ describe('decideOutreach', () => {
     const result = decideAt(resetToday, ar(2, 17));
 
     expect(result).toEqual({ kind: 'INITIAL' });
+  });
+});
+
+describe('campaignWindow', () => {
+  it('debe usar los días configurados cuando entran en el mes', () => {
+    expect(
+      campaignWindow({ firstSendDay: 29, sendDays: 2 }, '2026-12'),
+    ).toEqual({ firstDay: 29, lastDay: 30 });
+  });
+
+  it('debe adelantar la campaña en los meses cortos para terminar el último día', () => {
+    const settings = { firstSendDay: 29, sendDays: 3 };
+
+    expect(campaignWindow(settings, '2027-02')).toEqual({
+      firstDay: 26,
+      lastDay: 28,
+    });
+    expect(campaignWindow(settings, '2028-02')).toEqual({
+      firstDay: 27,
+      lastDay: 29,
+    });
+    expect(campaignWindow(settings, '2026-11')).toEqual({
+      firstDay: 28,
+      lastDay: 30,
+    });
+  });
+
+  it('debe enviar desde el día 29 si la campaña empieza ese día', () => {
+    const lateCampaign = { ...SETTINGS, firstSendDay: 29, sendDays: 2 };
+
+    const onTheDay = decideOutreach(
+      lateCampaign,
+      CLIENT,
+      readArgentinaClock(ar(29, 9)),
+    );
+    const before = decideOutreach(
+      lateCampaign,
+      CLIENT,
+      readArgentinaClock(ar(28, 9)),
+    );
+
+    expect(onTheDay).toEqual({ kind: 'INITIAL' });
+    expect(before).toBeNull();
   });
 });
