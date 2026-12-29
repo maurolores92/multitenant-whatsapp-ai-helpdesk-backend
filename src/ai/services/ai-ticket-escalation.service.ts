@@ -8,6 +8,7 @@ import {
   TicketStatus,
 } from '@prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
+import { openHandoff } from '../../chat/conversation-handoff.recorder';
 import { AuditService } from '../../audit/audit.service';
 import { ConversationEventsPublisher } from '../../notifications/conversation-events.publisher';
 import { EscalationPayloadData } from '../ai-escalation.types';
@@ -133,6 +134,8 @@ export class AiTicketEscalationService {
         ...(shouldEscalate ? { status: ConversationStatus.WAITING_AGENT } : {}),
       },
     });
+    if (shouldEscalate)
+      await openHandoff(this.prisma, tenantId, conversationId);
 
     const ticketLink =
       openTicket.category === TicketCategory.SUPPLIES
@@ -202,6 +205,9 @@ export class AiTicketEscalationService {
       where: { id: conversationId },
       data: conversationChange,
     });
+    if (!requestedByUserId) {
+      await openHandoff(this.prisma, tenantId, conversationId);
+    }
 
     const isSupplies = category === TicketCategory.SUPPLIES;
     const titlePrefix = isSupplies ? 'Insumos WhatsApp' : 'Incidencia WhatsApp';

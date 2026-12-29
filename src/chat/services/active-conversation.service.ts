@@ -7,6 +7,7 @@ import {
 import { AuditService } from '../../audit/audit.service';
 import { ConversationEventsPublisher } from '../../notifications/conversation-events.publisher';
 import { PrismaService } from '../../prisma/prisma.service';
+import { closeHandoffs } from '../conversation-handoff.recorder';
 import { resolveInactivityAction } from '../inactive-conversation.policy';
 import { CLOSED_TICKET_STATUSES } from '../../tickets/ticket-status.constant';
 
@@ -88,6 +89,8 @@ export class ActiveConversationService {
       where: { id },
       data: change,
     });
+    // Ya no espera a un operador por esta derivación: termina sin respuesta
+    await closeHandoffs(this.prisma, id);
 
     await this.auditService.log({
       tenantId,

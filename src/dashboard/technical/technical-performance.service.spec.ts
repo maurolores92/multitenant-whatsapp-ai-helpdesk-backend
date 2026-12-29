@@ -18,6 +18,8 @@ const buildService = () => {
     conversation: { findMany: jest.fn().mockResolvedValue([]) },
     vipContact: { findMany: jest.fn().mockResolvedValue([]) },
     ticket: { findMany: jest.fn().mockResolvedValue([]) },
+    conversationHandoff: { findMany: jest.fn().mockResolvedValue([]) },
+    companyHoliday: { findMany: jest.fn().mockResolvedValue([]) },
   };
   const savingsSettings = {
     getEffective: jest
@@ -43,11 +45,14 @@ describe('TechnicalPerformanceService', () => {
             createdAt: at('2026-12-15T10:00:00'),
           },
           { senderType: SenderType.BOT, createdAt: at('2026-12-15T10:00:30') },
-          {
-            senderType: SenderType.AGENT,
-            createdAt: at('2026-12-15T10:05:30'),
-          },
         ],
+      },
+    ]);
+    // Derivada el viernes a las 17:55 y respondida el lunes a las 8:00: 5 minutos de horario laboral
+    prisma.conversationHandoff.findMany.mockResolvedValueOnce([
+      {
+        startedAt: at('2026-12-11T17:55:00'),
+        respondedAt: at('2026-12-14T08:00:00'),
       },
     ]);
     prisma.ticket.findMany.mockImplementation(({ where }: TicketQuery) =>
@@ -85,6 +90,37 @@ describe('TechnicalPerformanceService', () => {
     expect(query.where).toMatchObject({
       tenantId: 'tenant-1',
       createdAt: { gte: RANGE.from, lt: RANGE.to },
+    });
+    const [handoffQuery] = prisma.conversationHandoff.findMany.mock
+      .calls[0] as [{ where: Record<string, unknown> }];
+    expect(handoffQuery.where).toMatchObject({
+      tenantId: 'tenant-1',
+      startedAt: { gte: RANGE.from, lt: RANGE.to },
+      respondedAt: { not: null },
+    });
+  });
+
+  it('no cuenta los feriados de la empresa como horario laboral', async () => {
+    const { service, prisma } = buildService();
+    prisma.companyHoliday.findMany.mockResolvedValue([{ date: '2026-12-14' }]);
+    // Derivada el lunes feriado a las 10:00 y respondida el martes a las 8:10: 10 minutos
+    prisma.conversationHandoff.findMany.mockResolvedValueOnce([
+      {
+        startedAt: at('2026-12-14T10:00:00'),
+        respondedAt: at('2026-12-15T08:10:00'),
+      },
+    ]);
+
+    const result = await service.getPerformance(
+      'tenant-1',
+      { role: 'SUPER_ADMIN' },
+      RANGE,
+    );
+
+    expect(result.responseTimes?.current.human).toEqual({
+      medianSeconds: 600,
+      count: 1,
+      withinTargetRate: 100,
     });
   });
 

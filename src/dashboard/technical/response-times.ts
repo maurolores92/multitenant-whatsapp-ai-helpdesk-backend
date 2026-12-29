@@ -1,12 +1,12 @@
 import { SenderType } from '@prisma/client';
-import { isOutsideWorkHours, WorkHours } from '../impact/business-hours';
+import { businessSecondsBetween, WorkHours } from '../impact/business-hours';
 
 export interface TimelineMessage {
   senderType: SenderType;
   createdAt: Date;
 }
 
-/** Meta de atención humana: dentro de los 15 minutos desde la derivación */
+/** Meta de atención humana: dentro de los 15 minutos (de horario laboral) desde la derivación */
 export const HUMAN_RESPONSE_TARGET_SECONDS = 15 * 60;
 
 const secondsBetween = (from: Date, to: Date) =>
@@ -39,80 +39,55 @@ export const aiFirstResponseSeconds = (
     : null;
 };
 
-/**
- * Espera hasta la primera respuesta de un operador. Se mide desde la derivación (el último mensaje de
- * la IA antes del operador) o, si la IA no intervino, desde el primer mensaje del cliente.
- */
-export const humanFirstResponse = (
-  messages: TimelineMessage[],
-): { seconds: number; startedAt: Date } | null => {
-  const firstAgentIndex = messages.findIndex(
-    (m) => m.senderType === SenderType.AGENT,
-  );
-  if (firstAgentIndex < 0) return null;
-  const before = messages.slice(0, firstAgentIndex);
-  const lastBot = [...before]
-    .reverse()
-    .find((m) => m.senderType === SenderType.BOT);
-  const start =
-    lastBot ?? before.find((m) => m.senderType === SenderType.CUSTOMER);
-  if (!start) return null;
-  return {
-    seconds: secondsBetween(
-      start.createdAt,
-      messages[firstAgentIndex].createdAt,
-    ),
-    startedAt: start.createdAt,
-  };
-};
+/** Una derivación a operadores respondida por una persona (tabla conversation_handoffs). */
+export interface AnsweredHandoff {
+  startedAt: Date;
+  respondedAt: Date;
+}
 
 export interface ResponseTimesSummary {
   ai: { medianSeconds: number | null; count: number };
   human: {
-    /** Solo derivaciones en horario laboral: lo que depende del equipo */
+    /** Mediana de espera contando solo el horario laboral */
     medianSeconds: number | null;
+    /** Derivaciones respondidas por una persona */
     count: number;
-    /** Porcentaje (0-100) atendidas dentro de la meta, en horario laboral */
+    /** Porcentaje (0-100) respondidas dentro de la meta */
     withinTargetRate: number | null;
-    /** Derivaciones fuera de horario: se informan aparte */
-    offHoursCount: number;
-    offHoursMedianSeconds: number | null;
   };
 }
 
-/** Tiempos de primera respuesta de la IA y de los operadores en un conjunto de conversaciones. */
+/**
+ * Tiempos de primera respuesta: la IA desde el primer mensaje del cliente, y el equipo desde que la IA derivó
+ * el chat hasta que una persona le escribió, contando solo el horario laboral. Las derivaciones que terminaron
+ * sin que hiciera falta contestar no entran (no suman tiempo ni bajan el porcentaje).
+ */
 export const summarizeResponseTimes = (
   conversations: { messages: TimelineMessage[] }[],
+  handoffs: AnsweredHandoff[],
   hours: WorkHours,
+  holidays: ReadonlySet<string> = new Set(),
 ): ResponseTimesSummary => {
   const ai: number[] = [];
-  const humanInHours: number[] = [];
-  const humanOffHours: number[] = [];
-
   for (const { messages } of conversations) {
     const aiSeconds = aiFirstResponseSeconds(messages);
     if (aiSeconds !== null) ai.push(aiSeconds);
-    const human = humanFirstResponse(messages);
-    if (!human) continue;
-    (isOutsideWorkHours(human.startedAt, hours)
-      ? humanOffHours
-      : humanInHours
-    ).push(human.seconds);
   }
 
-  const withinTarget = humanInHours.filter(
+  const human = handoffs.map((h) =>
+    businessSecondsBetween(h.startedAt, h.respondedAt, hours, holidays),
+  );
+  const withinTarget = human.filter(
     (s) => s <= HUMAN_RESPONSE_TARGET_SECONDS,
   ).length;
   return {
     ai: { medianSeconds: median(ai), count: ai.length },
     human: {
-      medianSeconds: median(humanInHours),
-      count: humanInHours.length,
-      withinTargetRate: humanInHours.length
-        ? Math.round((withinTarget / humanInHours.length) * 100)
+      medianSeconds: median(human),
+      count: human.length,
+      withinTargetRate: human.length
+        ? Math.round((withinTarget / human.length) * 100)
         : null,
-      offHoursCount: humanOffHours.length,
-      offHoursMedianSeconds: median(humanOffHours),
     },
   };
 };

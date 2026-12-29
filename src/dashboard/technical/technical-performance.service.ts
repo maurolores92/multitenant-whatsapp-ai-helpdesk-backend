@@ -1,5 +1,5 @@
 import { Injectable } from '@nestjs/common';
-import { AgentArea, TicketCategory } from '@prisma/client';
+import { AgentArea, Prisma, TicketCategory } from '@prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
 import { buildAgentAreaFilter } from '../../auth/area-access.helper';
 import { PERMISSIONS } from '../../auth/constants/permissions.constant';
@@ -8,6 +8,7 @@ import { DashboardRange } from '../dashboard-period';
 import { AiSavingsSettingsService } from '../impact/ai-savings-settings.service';
 import { WorkHours } from '../impact/business-hours';
 import {
+  AnsweredHandoff,
   HUMAN_RESPONSE_TARGET_SECONDS,
   summarizeResponseTimes,
 } from './response-times';
@@ -92,27 +93,55 @@ export class TechnicalPerformanceService {
     previous: Interval,
     hours: WorkHours,
   ) {
-    const [currentConversations, previousConversations] = await Promise.all([
-      this.loadConversations(tenantId, current),
-      this.loadConversations(tenantId, previous),
+    const scope = await this.loadChatScope(tenantId);
+    const [
+      currentConversations,
+      previousConversations,
+      currentHandoffs,
+      previousHandoffs,
+      holidays,
+    ] = await Promise.all([
+      this.loadConversations(tenantId, scope, current),
+      this.loadConversations(tenantId, scope, previous),
+      this.loadAnsweredHandoffs(tenantId, scope, current),
+      this.loadAnsweredHandoffs(tenantId, scope, previous),
+      this.loadHolidays(tenantId),
     ]);
     return {
-      current: summarizeResponseTimes(currentConversations, hours),
-      previous: summarizeResponseTimes(previousConversations, hours),
+      current: summarizeResponseTimes(
+        currentConversations,
+        currentHandoffs,
+        hours,
+        holidays,
+      ),
+      previous: summarizeResponseTimes(
+        previousConversations,
+        previousHandoffs,
+        hours,
+        holidays,
+      ),
       demand: buildDemandHeatmap(currentConversations, current),
     };
   }
 
-  /** Conversaciones de Soporte Técnico (sin Clientes VIP) iniciadas en el intervalo, con sus mensajes en orden. */
-  private async loadConversations(tenantId: string, { from, to }: Interval) {
+  /** Chats de Soporte Técnico sin Clientes VIP: los atiende siempre una persona y charlan a diario. */
+  private async loadChatScope(
+    tenantId: string,
+  ): Promise<Prisma.ConversationWhereInput> {
+    return {
+      ...buildAgentAreaFilter([AgentArea.TECHNICAL_SERVICE]),
+      ...(await loadNonVipConversationFilter(this.prisma, tenantId)),
+    };
+  }
+
+  /** Conversaciones del alcance iniciadas en el intervalo, con sus mensajes en orden. */
+  private async loadConversations(
+    tenantId: string,
+    scope: Prisma.ConversationWhereInput,
+    { from, to }: Interval,
+  ) {
     return this.prisma.conversation.findMany({
-      where: {
-        tenantId,
-        ...buildAgentAreaFilter([AgentArea.TECHNICAL_SERVICE]),
-        // Sin Clientes VIP: los atiende siempre una persona y charlan a diario
-        ...(await loadNonVipConversationFilter(this.prisma, tenantId)),
-        createdAt: { gte: from, lt: to },
-      },
+      where: { tenantId, ...scope, createdAt: { gte: from, lt: to } },
       select: {
         id: true,
         messages: {
@@ -122,6 +151,35 @@ export class TechnicalPerformanceService {
         },
       },
     });
+  }
+
+  /** Derivaciones a operadores del intervalo que respondió una persona. */
+  private async loadAnsweredHandoffs(
+    tenantId: string,
+    scope: Prisma.ConversationWhereInput,
+    { from, to }: Interval,
+  ): Promise<AnsweredHandoff[]> {
+    const handoffs = await this.prisma.conversationHandoff.findMany({
+      where: {
+        tenantId,
+        startedAt: { gte: from, lt: to },
+        respondedAt: { not: null },
+        conversation: scope,
+      },
+      select: { startedAt: true, respondedAt: true },
+    });
+    return handoffs.flatMap(({ startedAt, respondedAt }) =>
+      respondedAt ? [{ startedAt, respondedAt }] : [],
+    );
+  }
+
+  /** Feriados cargados por la empresa ("aaaa-mm-dd"): no cuentan como horario laboral. */
+  private async loadHolidays(tenantId: string): Promise<Set<string>> {
+    const holidays = await this.prisma.companyHoliday.findMany({
+      where: { tenantId },
+      select: { date: true },
+    });
+    return new Set(holidays.map((h) => h.date));
   }
 
   private async loadResolution(

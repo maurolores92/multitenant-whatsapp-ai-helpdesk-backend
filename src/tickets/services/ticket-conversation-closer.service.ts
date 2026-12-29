@@ -3,6 +3,7 @@ import { ConversationStatus, TicketStatus } from '@prisma/client';
 import { AuditService } from '../../audit/audit.service';
 import { ConversationEventsPublisher } from '../../notifications/conversation-events.publisher';
 import { PrismaService } from '../../prisma/prisma.service';
+import { closeHandoffs } from '../../chat/conversation-handoff.recorder';
 import { CLOSED_TICKET_STATUSES } from '../ticket-status.constant';
 
 /**
@@ -50,6 +51,7 @@ export class TicketConversationCloserService {
       data: { status: ConversationStatus.RESOLVED, resolvedAt: new Date() },
     });
     if (count === 0) return;
+    await closeHandoffs(this.prisma, conversationId);
 
     await this.auditService.log({
       tenantId,

@@ -1,7 +1,6 @@
 import { SenderType } from '@prisma/client';
 import {
   aiFirstResponseSeconds,
-  humanFirstResponse,
   median,
   summarizeResponseTimes,
   TimelineMessage,
@@ -15,7 +14,7 @@ const msg = (senderType: SenderType, time: string): TimelineMessage => ({
   senderType,
   createdAt: at(time),
 });
-const { CUSTOMER, BOT, AGENT } = SenderType;
+const { CUSTOMER, BOT } = SenderType;
 
 describe('median', () => {
   it('devuelve null sin datos y el valor central (o el promedio de los dos centrales)', () => {
@@ -38,69 +37,39 @@ describe('aiFirstResponseSeconds', () => {
   });
 });
 
-describe('humanFirstResponse', () => {
-  it('mide desde la derivación (último mensaje de la IA antes del operador)', () => {
-    const result = humanFirstResponse([
-      msg(CUSTOMER, '10:00'),
-      msg(BOT, '10:01'),
-      msg(CUSTOMER, '10:03'),
-      msg(BOT, '10:05'),
-      msg(AGENT, '10:15'),
-    ]);
-    expect(result).toEqual({ seconds: 600, startedAt: at('10:05') });
-  });
-
-  it('si la IA no intervino, mide desde el primer mensaje del cliente', () => {
-    expect(
-      humanFirstResponse([msg(CUSTOMER, '10:00'), msg(AGENT, '10:02')])
-        ?.seconds,
-    ).toBe(120);
-  });
-
-  it('es null sin operador o si el operador escribió primero', () => {
-    expect(humanFirstResponse([msg(CUSTOMER, '10:00')])).toBeNull();
-    expect(humanFirstResponse([msg(AGENT, '10:00')])).toBeNull();
-  });
-});
-
 describe('summarizeResponseTimes', () => {
-  it('separa las derivaciones fuera de horario y calcula el cumplimiento de la meta', () => {
+  it('mide al equipo desde la derivación, solo en horario laboral, y calcula la meta', () => {
     const summary = summarizeResponseTimes(
       [
-        // En horario: 5 min (cumple) y 30 min (no cumple)
+        { messages: [msg(CUSTOMER, '10:00'), msg(BOT, '10:01')] },
+        { messages: [msg(CUSTOMER, '11:00'), msg(BOT, '11:01')] },
+      ],
+      [
+        // 5 min (cumple) y 30 min (no cumple)
+        { startedAt: at('10:00'), respondedAt: at('10:05') },
+        { startedAt: at('11:00'), respondedAt: at('11:30') },
+        // Derivada a las 17:50, respondida al otro día a las 8:05: 15 min de horario laboral (cumple)
         {
-          messages: [
-            msg(CUSTOMER, '10:00'),
-            msg(BOT, '10:00'),
-            msg(AGENT, '10:05'),
-          ],
-        },
-        {
-          messages: [
-            msg(CUSTOMER, '11:00'),
-            msg(BOT, '11:01'),
-            msg(AGENT, '11:31'),
-          ],
-        },
-        // Fuera de horario: derivado a las 20:00, atendido a las 21:00
-        {
-          messages: [
-            msg(CUSTOMER, '19:59'),
-            msg(BOT, '20:00'),
-            msg(AGENT, '21:00'),
-          ],
+          startedAt: at('17:50'),
+          respondedAt: new Date('2026-12-16T08:05:00-03:00'),
         },
       ],
       HOURS,
     );
 
-    expect(summary.ai).toEqual({ medianSeconds: 60, count: 3 });
+    expect(summary.ai).toEqual({ medianSeconds: 60, count: 2 });
     expect(summary.human).toEqual({
-      medianSeconds: 1050,
-      count: 2,
-      withinTargetRate: 50,
-      offHoursCount: 1,
-      offHoursMedianSeconds: 3600,
+      medianSeconds: 900,
+      count: 3,
+      withinTargetRate: 67,
+    });
+  });
+
+  it('sin derivaciones respondidas no hay mediana ni porcentaje', () => {
+    expect(summarizeResponseTimes([], [], HOURS).human).toEqual({
+      medianSeconds: null,
+      count: 0,
+      withinTargetRate: null,
     });
   });
 });

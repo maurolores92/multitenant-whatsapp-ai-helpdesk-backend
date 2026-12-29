@@ -178,6 +178,7 @@ model Tenant {
   aiSavingsSettings          AiSavingsSettings?
   companyHolidays            CompanyHoliday[]
   equipmentCoverageOverrides EquipmentCoverageOverride[]
+  conversationHandoffs       ConversationHandoff[]
 
   @@map("tenants")
 }
@@ -455,12 +456,31 @@ model Conversation {
 
   messages Message[]
   tickets  Ticket[]
+  handoffs ConversationHandoff[]
 
   @@index([tenantId, status])
   @@index([tenantId, customerId])
   @@index([tenantId, agentId, status])
   @@index([aiReplyDueAt])
   @@map("conversations")
+}
+
+// Cada vez que la IA deriva un chat a la cola de operadores: mide cuánto esperó el cliente a una persona
+model ConversationHandoff {
+  id       String @id @default(uuid())
+  tenantId String
+  tenant   Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  conversationId String
+  conversation   Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+
+  startedAt   DateTime  @default(now())
+  respondedAt DateTime? // Primer mensaje escrito por una persona (sistema o celular de WhatsApp Business)
+  closedAt    DateTime? // Fin de la derivación: con respuesta, o cerrada sin que hiciera falta contestar
+
+  @@index([tenantId, startedAt])
+  @@index([conversationId, closedAt])
+  @@map("conversation_handoffs")
 }
 
 model Message {

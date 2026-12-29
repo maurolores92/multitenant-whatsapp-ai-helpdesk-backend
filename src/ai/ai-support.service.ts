@@ -6,6 +6,7 @@ import {
   SenderType,
 } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
+import { openHandoff } from '../chat/conversation-handoff.recorder';
 import { ConversationEventsPublisher } from '../notifications/conversation-events.publisher';
 import {
   buildTenantAiSystemInstructions,
@@ -95,6 +96,7 @@ export class AiSupportService {
         where: { id: conversationId },
         data: { status: ConversationStatus.WAITING_AGENT },
       });
+      await openHandoff(this.prisma, tenantId, conversationId);
 
       await this.conversationEvents.notify(conversationId, {
         tenantId,

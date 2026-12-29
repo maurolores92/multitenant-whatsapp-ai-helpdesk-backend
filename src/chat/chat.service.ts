@@ -27,6 +27,7 @@ import { ActiveConversationService } from './services/active-conversation.servic
 import { ReleasedChatService } from './services/released-chat.service';
 import { ContactMessageQueue } from './services/contact-message-queue';
 import { toDeliveryFields } from '../whatsapp/message-delivery.mapper';
+import { answerHandoff, closeHandoffs } from './conversation-handoff.recorder';
 
 interface OutgoingEchoParams {
   tenantId: string;
@@ -124,6 +125,8 @@ export class ChatService {
         },
       },
     });
+
+    await answerHandoff(this.prisma, conversation.id, savedMessage.createdAt);
 
     // 5. Actualizar estado de la conversación (si estaba en espera pasa a AGENT_HANDLING)
     await this.prisma.conversation.update({
@@ -236,6 +239,7 @@ export class ChatService {
       where: { id: conversationId },
       data: { status: ConversationStatus.RESOLVED, resolvedAt: new Date() },
     });
+    await closeHandoffs(this.prisma, conversationId);
 
     await this.auditService.log({
       tenantId,
@@ -355,6 +359,7 @@ export class ChatService {
       include: ConversationQueryService.UPDATED_CONVERSATION_INCLUDE,
     });
     if (unanswered) this.aiReplies.schedule(unanswered, replyDueAt);
+    await closeHandoffs(this.prisma, conversationId);
 
     await this.auditService.log({
       tenantId,
@@ -440,6 +445,9 @@ export class ChatService {
         deliveryStatus: MessageDeliveryStatus.SENT,
       },
     });
+
+    // Respuesta desde el celular de WhatsApp Business: también la escribió una persona
+    await answerHandoff(this.prisma, conversation.id, message.createdAt);
 
     const previousStatus = conversation.status;
     await this.prisma.conversation.update({

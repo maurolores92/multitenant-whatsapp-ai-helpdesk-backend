@@ -1,6 +1,7 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { ConversationStatus } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
+import { openHandoff } from '../chat/conversation-handoff.recorder';
 import { AuditService } from '../audit/audit.service';
 import { ConversationEventsPublisher } from '../notifications/conversation-events.publisher';
 
@@ -30,6 +31,7 @@ export class ModuleHandoffService {
       where: { id: conversationId },
       data: { status: ConversationStatus.WAITING_AGENT, aiDiagnostic: reason },
     });
+    await openHandoff(this.prisma, tenantId, conversationId);
 
     await this.conversationEvents.notify(conversationId, {
       tenantId,
