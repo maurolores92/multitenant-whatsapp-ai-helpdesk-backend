@@ -1,4 +1,8 @@
-import { buildDebtorRows, mapErpStatement } from './account-statement.mapper';
+import {
+  buildDebtorRows,
+  formatFiscalAddress,
+  mapErpStatement,
+} from './account-statement.mapper';
 
 describe('mapErpStatement', () => {
   const invoice = {
@@ -140,5 +144,19 @@ describe('buildDebtorRows', () => {
       daysOverdue: 10,
     });
     expect(rows[1]).toMatchObject({ bk: null, daysOverdue: 0 });
+  });
+});
+
+describe('formatFiscalAddress', () => {
+  it('arma el domicilio fiscal en una línea y tolera datos faltantes', () => {
+    expect(
+      formatFiscalAddress({
+        domicilio: ' JUJUY 1315 ',
+        localidad: 'MAR DEL PLATA',
+        codigoPostal: '7600',
+      }),
+    ).toBe('JUJUY 1315, MAR DEL PLATA (CP 7600)');
+    expect(formatFiscalAddress({ localidad: 'BALCARCE' })).toBe('BALCARCE');
+    expect(formatFiscalAddress({ codigoPostal: '7600' })).toBeNull();
   });
 });

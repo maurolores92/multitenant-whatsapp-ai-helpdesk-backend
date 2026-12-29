@@ -18,6 +18,7 @@ export const PERMISSIONS = {
   // Módulo Cobranzas
   ACCESS_COLLECTIONS_CHATS: 'ACCESS_COLLECTIONS_CHATS',
   VIEW_COLLECTIONS_DEBTORS: 'VIEW_COLLECTIONS_DEBTORS',
+  MANAGE_COLLECTION_VISITS: 'MANAGE_COLLECTION_VISITS',
   MANAGE_COLLECTIONS_WHATSAPP: 'MANAGE_COLLECTIONS_WHATSAPP',
   MANAGE_COLLECTIONS_AI: 'MANAGE_COLLECTIONS_AI',
   MANAGE_COLLECTIONS_SYNC: 'MANAGE_COLLECTIONS_SYNC',
@@ -126,6 +127,13 @@ export const PERMISSION_DEFINITIONS = [
     name: 'Clientes con deuda',
     description:
       'Permite ver el listado de clientes del ERP con deuda y su estado de cuenta',
+    category: 'collections',
+  },
+  {
+    code: PERMISSIONS.MANAGE_COLLECTION_VISITS,
+    name: 'Agenda de cobros',
+    description:
+      'Permite ver y gestionar las visitas de cobro a domicilio que coordina la IA',
     category: 'collections',
   },
   {
@@ -257,6 +265,7 @@ export const ACCOUNTING_BUNDLE: PermissionCode[] = [
 export const COLLECTIONS_BUNDLE: PermissionCode[] = [
   PERMISSIONS.ACCESS_COLLECTIONS_CHATS,
   PERMISSIONS.VIEW_COLLECTIONS_DEBTORS,
+  PERMISSIONS.MANAGE_COLLECTION_VISITS,
   PERMISSIONS.MANAGE_COLLECTIONS_WHATSAPP,
   PERMISSIONS.MANAGE_COLLECTIONS_AI,
   PERMISSIONS.MANAGE_COLLECTIONS_SYNC,

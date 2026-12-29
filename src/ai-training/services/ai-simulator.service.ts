@@ -21,6 +21,7 @@ import { SimulatorPreviewService } from './simulator-preview.service';
 import {
   CollectionsContactStatement,
   buildCollectionsAiInputs,
+  resolveCollectionsTurn,
 } from '../../collections/collections-ai.context';
 import { resolveCollectionsContact } from '../../collections/collections-contact.resolver';
 import { searchCollectionDebtors } from '../../collections/collection-statement.loader';
@@ -246,14 +247,25 @@ export class AiSimulatorService {
       protocol: collections?.protocol,
     });
 
+    // Cobranzas: igual que por WhatsApp, pero la visita no se registra (solo se muestra)
+    const turn = collectionsParams
+      ? resolveCollectionsTurn(reply.rawText, collectionsParams.contact)
+      : { ...reply, visit: null };
+
     return {
-      response: reply.handoffReason
-        ? `${reply.replyText}\n\n[Simulación de Derivación]: ${reply.handoffReason}`
-        : reply.replyText || 'No se recibió respuesta del modelo',
+      response: turn.handoffReason
+        ? `${turn.replyText}\n\n[Simulación de Derivación]: ${turn.handoffReason}`
+        : turn.replyText || 'No se recibió respuesta del modelo',
       modelUsed: reply.modelUsed,
       isLiveAi: true,
       matchedEquipment: null,
       ticketPreview: null,
+      visitPreview: turn.visit
+        ? {
+            ...turn.visit,
+            scheduledDate: turn.visit.scheduledDate.toISOString().slice(0, 10),
+          }
+        : null,
     };
   }
 }

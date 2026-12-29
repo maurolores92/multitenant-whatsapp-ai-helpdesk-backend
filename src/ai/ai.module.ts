@@ -9,9 +9,10 @@ import { ChatReviewService } from './services/chat-review.service';
 import { TechnicalDiagnosticService } from './services/technical-diagnostic.service';
 import { ChatAiEvaluationService } from './services/chat-ai-evaluation.service';
 import { WhatsAppModule } from '../whatsapp/whatsapp.module';
+import { CollectionsModule } from '../collections/collections.module';
 
 @Module({
-  imports: [forwardRef(() => WhatsAppModule)],
+  imports: [forwardRef(() => WhatsAppModule), CollectionsModule],
   providers: [
     AiSupportService,
     ModuleHandoffService,

@@ -34,6 +34,7 @@ export interface MappedAccount {
   cuit: string | null;
   phone: string | null;
   email: string | null;
+  address: string | null;
   balance: number;
   pendingTotal: number;
   oldestDueAt: Date | null;
@@ -76,6 +77,18 @@ const mapInvoice = (invoice: ErpStatementInvoice): MappedInvoice => ({
   })),
 });
 
+/** Domicilio fiscal en una línea: "JUJUY 1315, MAR DEL PLATA (CP 7600)". */
+export const formatFiscalAddress = (
+  client: ErpStatementClient,
+): string | null => {
+  const street = text(client.domicilio);
+  const city = text(client.localidad);
+  const postal = text(client.codigoPostal);
+  const place = [street, city].filter(Boolean).join(', ');
+  if (!place) return null;
+  return postal ? `${place} (CP ${postal})` : place;
+};
+
 /** Fecha desde la que corre el atraso de un comprobante: su vencimiento o, sin él, su emisión. */
 export const invoiceDueDate = (invoice: {
   dueAt: Date | null;
@@ -113,6 +126,7 @@ export const mapErpStatement = (
     cuit: optionalText(client.cuit),
     phone: optionalText(client.telefono),
     email: optionalText(client.email),
+    address: formatFiscalAddress(client),
     balance: toAmount(client.saldoCC),
     pendingTotal: toAmount(
       invoices.reduce((sum, invoice) => sum + invoice.pendingAmount, 0),

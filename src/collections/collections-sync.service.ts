@@ -232,6 +232,7 @@ export class CollectionsSyncService {
       cuit: account.cuit,
       phone: account.phone,
       email: account.email,
+      address: account.address,
       balance: account.balance,
       pendingTotal: account.pendingTotal,
       oldestDueAt: account.oldestDueAt,

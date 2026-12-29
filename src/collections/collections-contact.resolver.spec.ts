@@ -3,6 +3,7 @@ import { resolveCollectionsContact } from './collections-contact.resolver';
 const buildPrisma = (accounts: unknown[], syncedStates = 1) => ({
   collectionAccount: { findMany: jest.fn().mockResolvedValue(accounts) },
   collectionSyncState: { count: jest.fn().mockResolvedValue(syncedStates) },
+  collectionVisit: { findFirst: jest.fn().mockResolvedValue(null) },
 });
 
 const account = {

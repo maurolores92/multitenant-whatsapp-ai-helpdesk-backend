@@ -183,6 +183,7 @@ model Tenant {
   collectionAccounts         CollectionAccount[]
   collectionSyncStates       CollectionSyncState[]
   collectionSyncSettings     CollectionSyncSettings?
+  collectionVisits           CollectionVisit[]
 
   @@map("tenants")
 }
@@ -980,6 +981,7 @@ model CollectionAccount {
   cuit         String?
   phone        String? // TELEFONO_1 de Tango: solo referencia, no es el contacto de cobranza
   email        String?
+  address      String? // Domicilio fiscal de Tango (DOMICILIO, LOCALIDAD y C_POSTAL): adonde se va a cobrar
 
   balance      Decimal   @db.Decimal(15, 2) // Saldo de cuenta corriente en Tango (SALDO_CC): lo que debe
   pendingTotal Decimal   @db.Decimal(15, 2) // Suma de los saldos de sus comprobantes pendientes
@@ -1050,4 +1052,55 @@ model CollectionSyncSettings {
   updatedAt DateTime @updatedAt
 
   @@map("collection_sync_settings")
+}
+
+/// Estado de una visita de cobro a domicilio.
+enum CollectionVisitStatus {
+  SCHEDULED // Programada: hay que ir a cobrar
+  COLLECTED // Cobrada
+  NOT_COLLECTED // Se fue y no se pudo cobrar
+  CANCELLED // Cancelada (el cliente pagó por otro medio o ya no corresponde)
+}
+
+/// Cómo dijo el cliente que va a pagar en la visita.
+enum CollectionPaymentMethod {
+  CASH // Efectivo
+  CHECK // Cheque
+  TRANSFER // Transferencia
+}
+
+/// Agenda de cobros (módulo Cobranzas): visita del personal de cobranzas al domicilio de un cliente,
+/// coordinada por la IA por WhatsApp. No modifica el ERP: el saldo baja cuando se carga el recibo en Tango.
+model CollectionVisit {
+  id       String @id @default(uuid())
+  tenantId String
+  tenant   Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  clientCode     String // COD_CLIENT de Tango (sin espacios)
+  businessName   String
+  conversationId String? // Chat de WhatsApp donde se coordinó
+
+  scheduledDate DateTime                @db.Date // Día de la visita (calendario argentino)
+  timeFrom      String // Franja horaria "HH:mm"
+  timeTo        String
+  address       String
+  contactName   String // Persona que atiende
+  contactPhone  String?
+  paymentMethod CollectionPaymentMethod
+  amount        Decimal                 @db.Decimal(15, 2) // Lo que el cliente dijo que va a pagar
+  notes         String?
+
+  status          CollectionVisitStatus @default(SCHEDULED)
+  collectorName   String? // Quién va a cobrar (no es un usuario del sistema)
+  collectedAmount Decimal?              @db.Decimal(15, 2)
+  resultNotes     String?
+  closedAt        DateTime?
+  createdByAi     Boolean               @default(true)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([tenantId, status, scheduledDate])
+  @@index([tenantId, clientCode])
+  @@map("collection_visits")
 }

@@ -42,6 +42,9 @@ export interface ErpStatementClient {
   cuit?: string;
   telefono?: string;
   email?: string;
+  domicilio?: string;
+  localidad?: string;
+  codigoPostal?: string;
   saldoCC?: number;
   totalPendiente?: number;
   facturas?: ErpStatementInvoice[];

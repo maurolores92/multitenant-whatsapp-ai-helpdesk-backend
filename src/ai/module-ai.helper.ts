@@ -93,7 +93,7 @@ export const generateModuleAiReply = async (params: {
   temperature: number;
   /** Protocolo del módulo; por defecto, el de derivación sin acceso a datos. */
   protocol?: string;
-}): Promise<ModuleAiReply & { modelUsed: string }> => {
+}): Promise<ModuleAiReply & { modelUsed: string; rawText: string }> => {
   const client = new GoogleGenAI({ apiKey: params.apiKey });
   const { result, modelUsed } = await generateGeminiWithFallback(
     params.preferredModel,
@@ -108,5 +108,6 @@ export const generateModuleAiReply = async (params: {
       }),
   );
 
-  return { ...parseHandoffOutput(result.text || ''), modelUsed };
+  const rawText = result.text || '';
+  return { ...parseHandoffOutput(rawText), modelUsed, rawText };
 };

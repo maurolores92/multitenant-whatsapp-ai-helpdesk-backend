@@ -24,6 +24,7 @@ export interface DebtorCompanyDetail {
   tradeName: string | null;
   phone: string | null;
   email: string | null;
+  address: string | null;
   balance: number;
   pendingTotal: number;
   daysOverdue: number;
@@ -36,6 +37,8 @@ export interface CollectionDebtorDetail {
   clientCode: string;
   businessName: string;
   cuit: string | null;
+  /** Domicilio fiscal (el de HC o, si no tiene, el de BK) */
+  address: string | null;
   totalBalance: number;
   companies: DebtorCompanyDetail[];
 }
@@ -78,6 +81,7 @@ export const loadCollectionStatement = async (
     tradeName: account.tradeName,
     phone: account.phone,
     email: account.email,
+    address: account.address,
     balance: amount(account.balance),
     pendingTotal: amount(account.pendingTotal),
     daysOverdue: daysOverdue(account.oldestDueAt, now),
@@ -102,6 +106,10 @@ export const loadCollectionStatement = async (
     clientCode: main.clientCode,
     businessName: main.businessName,
     cuit: main.cuit,
+    address:
+      main.address ??
+      accounts.find((account) => account.address)?.address ??
+      null,
     totalBalance: toAmount(
       companies.reduce((sum, company) => sum + company.balance, 0),
     ),
