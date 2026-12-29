@@ -21,6 +21,7 @@ export interface MappedInvoice {
   dueAt: Date | null;
   amount: number;
   paidAmount: number;
+  /** Lo que aporta al saldo: positivo es deuda y negativo, saldo a favor del cliente */
   pendingAmount: number;
   status: string;
   items: StatementItem[];
@@ -91,10 +92,13 @@ export const mapErpStatement = (
   const clientCode = text(client.codigoCliente).replace(/\s+/g, '');
   if (!clientCode) return null;
 
+  // Se guardan también los saldos a favor (pagos de más, recibos o notas de crédito sin imputar):
+  // descuentan del saldo y el cliente tiene que verlos.
   const invoices = (client.facturas ?? [])
     .map(mapInvoice)
-    .filter((invoice) => invoice.voucherNumber && invoice.pendingAmount > 0);
+    .filter((invoice) => invoice.voucherNumber && invoice.pendingAmount !== 0);
   const dueDates = invoices
+    .filter((invoice) => invoice.pendingAmount > 0)
     .map(invoiceDueDate)
     .filter((date): date is Date => date !== null)
     .sort((a, b) => a.getTime() - b.getTime());

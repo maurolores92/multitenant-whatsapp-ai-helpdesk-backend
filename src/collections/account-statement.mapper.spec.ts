@@ -51,6 +51,39 @@ describe('mapErpStatement', () => {
     });
   });
 
+  it('guarda los saldos a favor, que descuentan del total pero no cuentan para el atraso', () => {
+    const account = mapErpStatement({
+      codigoCliente: '012199',
+      saldoCC: 163814,
+      facturas: [
+        {
+          ...invoice,
+          numeroComprobante: 'A0008-00041117',
+          fechaVencimiento: '2026-08-14T00:00:00.000Z',
+          importeTotal: 350000,
+          importeCancelado: 435686,
+          saldoPendiente: -85686,
+          estado: 'PAG',
+        },
+        {
+          ...invoice,
+          numeroComprobante: 'A0008-00042741',
+          fechaVencimiento: '2026-12-20T00:00:00.000Z',
+          importeTotal: 249500,
+          importeCancelado: 0,
+          saldoPendiente: 249500,
+          estado: 'PEN',
+        },
+      ],
+    });
+
+    expect(account?.invoices.map((item) => item.pendingAmount)).toEqual([
+      -85686, 249500,
+    ]);
+    expect(account?.pendingTotal).toBe(163814);
+    expect(account?.oldestDueAt).toEqual(new Date('2026-12-20T00:00:00.000Z'));
+  });
+
   it('descarta clientes sin código y usa un nombre de respaldo', () => {
     expect(mapErpStatement({ codigoCliente: '  ' })).toBeNull();
     expect(

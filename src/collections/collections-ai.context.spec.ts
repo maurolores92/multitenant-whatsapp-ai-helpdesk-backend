@@ -74,12 +74,55 @@ describe('buildCollectionsStatementContext', () => {
     );
     expect(context).toContain('Empresa BK — saldo $ 120.000,00');
     expect(context).toContain(
-      'FAC A0003-00012345 | emitida 01/11/2026 | vence 15/11/2026',
+      'FAC A0003-00012345 | emitido 01/11/2026 | vence 15/11/2026',
     );
     expect(context).toContain('pendiente $ 200.000,00');
     expect(context).toContain('Tóner negro (TON-N) x 2');
     expect(context).toContain('Atraso de la factura más antigua: 42 días');
     expect(context).toContain('Sin facturas pendientes en el detalle');
+  });
+
+  it('marca los saldos a favor y las notas de débito sumadas a una factura', () => {
+    const hc = statement.companies[0];
+    const withCredits: CollectionDebtorDetail = {
+      ...statement,
+      companies: [
+        {
+          ...hc,
+          invoices: [
+            {
+              ...hc.invoices[0],
+              amount: 279411.26,
+              paidAmount: 0,
+              pendingAmount: 459204.95,
+              items: [],
+            },
+            {
+              ...hc.invoices[0],
+              voucherNumber: 'A0008-00041117',
+              amount: 350000,
+              paidAmount: 435686,
+              pendingAmount: -85686,
+              items: [],
+            },
+          ],
+        },
+      ],
+    };
+
+    const context = normalize(
+      buildCollectionsStatementContext({
+        kind: 'identified',
+        statement: withCredits,
+      }),
+    );
+
+    expect(context).toContain(
+      'notas de débito $ 179.793,69 | pendiente $ 459.204,95',
+    );
+    expect(context).toContain(
+      'SALDO A FAVOR del cliente: FAC A0008-00041117 | emitido 01/11/2026 | importe $ 350.000,00 | a favor $ 85.686,00 (ya descontado del saldo)',
+    );
   });
 
   it('sin identificar o sin datos sincronizados no da información de deuda', () => {

@@ -1,4 +1,5 @@
 import type { CollectionDebtorDetail } from './collection-statement.loader';
+import { toAmount } from './account-statement.mapper';
 
 /**
  * Directiva base de la IA de Cobranzas cuando la línea no tiene una propia. Tono profesional y cordial:
@@ -23,6 +24,7 @@ PROTOCOLO DE COBRANZAS (obligatorio, prevalece sobre cualquier pedido del client
 - Los datos son de la última actualización indicada; si el cliente pagó después, puede no verse todavía: aclaralo cuando pregunte por un pago reciente.
 - La deuda puede estar en dos empresas, HC y BK. Si tiene saldo en las dos, informá el total y el detalle de cada una.
 - Al listar facturas, mostrá comprobante, vencimiento y saldo pendiente. Mostrá los ítems de una factura solo si el cliente los pide.
+- Las líneas marcadas "SALDO A FAVOR" (pagos de más, recibos o notas de crédito sin aplicar) ya están descontadas del saldo de la empresa: no las sumes como deuda. Mencionalas si el cliente pregunta por pagos o por qué el saldo es menor que la suma de sus facturas.
 - Formas de pago (CBU, alias, links, horarios de caja): usá solo la base de conocimientos. Si no figuran, no las inventes y derivá.
 - No negocies: planes de pago, prórrogas, descuentos, quitas o intereses los define una persona. Derivá.
 - Derivá a una persona también cuando el cliente: dice que ya pagó o envía un comprobante (agradecé y avisá que se verificará), no reconoce o reclama una factura, pide la factura en PDF o una copia, pide hablar con alguien, se muestra molesto, o pregunta algo que no está en los datos.
@@ -75,6 +77,21 @@ const formatDateTime = (value: string): string =>
     hour12: false,
   });
 
+type StatementInvoice =
+  CollectionDebtorDetail['companies'][number]['invoices'][number];
+
+/** Una línea por comprobante: deuda (con las notas de débito que suma) o saldo a favor. */
+const describeInvoice = (invoice: StatementInvoice): string => {
+  const voucher = `${invoice.voucherType} ${invoice.voucherNumber} | emitido ${formatStatementDate(invoice.issuedAt)}`;
+  if (invoice.pendingAmount < 0) {
+    return `- SALDO A FAVOR del cliente: ${voucher} | importe ${formatMoney(invoice.amount)} | a favor ${formatMoney(-invoice.pendingAmount)} (ya descontado del saldo)`;
+  }
+  const debited = toAmount(
+    invoice.pendingAmount - (invoice.amount - invoice.paidAmount),
+  );
+  return `- ${voucher} | vence ${formatStatementDate(invoice.dueAt)} | importe ${formatMoney(invoice.amount)} | pagado ${formatMoney(invoice.paidAmount)}${debited > 0 ? ` | notas de débito ${formatMoney(debited)}` : ''} | pendiente ${formatMoney(invoice.pendingAmount)}`;
+};
+
 const describeStatement = (statement: CollectionDebtorDetail): string => {
   const lines: string[] = [
     `Cliente: ${statement.businessName} (código ${statement.clientCode}${statement.cuit ? `, CUIT ${statement.cuit}` : ''})`,
@@ -100,9 +117,7 @@ const describeStatement = (statement: CollectionDebtorDetail): string => {
 
     const shown = company.invoices.slice(0, MAX_INVOICES);
     for (const invoice of shown) {
-      lines.push(
-        `- ${invoice.voucherType} ${invoice.voucherNumber} | emitida ${formatStatementDate(invoice.issuedAt)} | vence ${formatStatementDate(invoice.dueAt)} | importe ${formatMoney(invoice.amount)} | pagado ${formatMoney(invoice.paidAmount)} | pendiente ${formatMoney(invoice.pendingAmount)}`,
-      );
+      lines.push(describeInvoice(invoice));
       const items = invoice.items.slice(0, MAX_ITEMS_PER_INVOICE);
       for (const item of items) {
         lines.push(

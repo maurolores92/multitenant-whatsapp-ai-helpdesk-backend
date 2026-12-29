@@ -54,7 +54,10 @@ export class CollectionsDebtorsService {
           cuit: true,
           balance: true,
           oldestDueAt: true,
-          _count: { select: { invoices: true } },
+          // Solo las que adeuda: los saldos a favor no son facturas pendientes
+          _count: {
+            select: { invoices: { where: { pendingAmount: { gt: 0 } } } },
+          },
         },
       }),
       this.prisma.collectionSyncState.findMany({ where: { tenantId } }),
