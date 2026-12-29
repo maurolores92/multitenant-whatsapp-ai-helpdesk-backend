@@ -1,6 +1,7 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import {
+  AgentArea,
   ConversationStatus,
   MessageDeliveryStatus,
   SenderType,
@@ -22,6 +23,8 @@ import {
   buildModuleConversationContext,
   generateModuleAiReply,
 } from './module-ai.helper';
+import { buildCollectionsAiInputs } from '../collections/collections-ai.context';
+import { resolveCollectionsContact } from '../collections/collections-contact.resolver';
 import { CustomerReplyRequest, PreparedCustomerReply } from './ai-reply.types';
 import { AiTicketEscalationService } from './services/ai-ticket-escalation.service';
 import { BotReplySenderService } from './services/bot-reply-sender.service';
@@ -124,6 +127,20 @@ export class AiSupportService {
     if (!isTechnical) {
       const moduleReply = await this.runModuleAiReply({
         ai: effectiveAi,
+        collections:
+          resolvedAgent?.area === AgentArea.COLLECTIONS
+            ? {
+                agentDirective: agentWithTraining?.aiSystemPrompt,
+                contact: await resolveCollectionsContact(
+                  this.prisma,
+                  tenantId,
+                  {
+                    clientCode: customer.externalCode,
+                    name: customer.companyName || customer.name,
+                  },
+                ),
+              }
+            : null,
         contactName: customer.name,
         recentMessages: orderedHistory,
         latestMessage: messageText,
@@ -214,15 +231,28 @@ export class AiSupportService {
 
   /**
    * IA de módulos sin herramientas técnicas (ej. General): responde solo con su entrenamiento,
-   * sin buscar clientes ni equipos ni crear tickets. Sin Gemini disponible, deriva a una persona.
+   * sin buscar clientes ni equipos ni crear tickets. Cobranzas suma su protocolo y el estado de cuenta
+   * del contacto. Sin Gemini disponible, deriva a una persona.
    */
   private async runModuleAiReply(params: {
     ai: any;
+    collections: {
+      agentDirective: string | null | undefined;
+      contact: Parameters<typeof buildCollectionsAiInputs>[2];
+    } | null;
     contactName: string;
     recentMessages: Array<{ senderType: SenderType; content: string }>;
     latestMessage: string;
   }): Promise<{ replyText: string; handoffReason: string | null }> {
-    const { ai, contactName, recentMessages, latestMessage } = params;
+    const { contactName, recentMessages, latestMessage } = params;
+    const collections = params.collections
+      ? buildCollectionsAiInputs(
+          params.ai,
+          params.collections.agentDirective,
+          params.collections.contact,
+        )
+      : null;
+    const ai = collections?.ai ?? params.ai;
     const apiKey =
       ai.geminiApiKey?.trim() ||
       this.configService.get<string>('GEMINI_API_KEY');
@@ -243,8 +273,10 @@ export class AiSupportService {
             contactName,
             recentMessages,
             latestMessage,
+            moduleContext: collections?.moduleContext,
           }),
           temperature: ai.aiTemperature ?? 0.2,
+          protocol: collections?.protocol,
         });
         if (reply.replyText) return reply;
       } catch (err: any) {

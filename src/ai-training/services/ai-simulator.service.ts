@@ -18,6 +18,12 @@ import { PrismaService } from '../../prisma/prisma.service';
 import { SimulateAiDto } from '../dto/ai-example.dto';
 import { buildSimulatedMessages } from '../simulated-conversation';
 import { SimulatorPreviewService } from './simulator-preview.service';
+import {
+  CollectionsContactStatement,
+  buildCollectionsAiInputs,
+} from '../../collections/collections-ai.context';
+import { resolveCollectionsContact } from '../../collections/collections-contact.resolver';
+import { searchCollectionDebtors } from '../../collections/collection-statement.loader';
 
 const SIMULATED_CUSTOMER = {
   id: 'simulador',
@@ -67,10 +73,32 @@ export class AiSimulatorService {
         ? await this.preview.findContact(tenantId, dto.contactPhone)
         : null;
 
-    const reply = await this.reply({ ai, isTechnical, messages, contact });
+    const collections =
+      line.area === AgentArea.COLLECTIONS
+        ? await this.resolveSimulatedDebtor(tenantId, dto.collectionClientCode)
+        : null;
+
+    const reply = await this.reply({
+      ai,
+      isTechnical,
+      messages,
+      contact,
+      collections: collections && {
+        agentDirective: profile.agent?.aiSystemPrompt,
+        contact: collections,
+      },
+    });
 
     return {
       ...reply,
+      simulatedDebtor:
+        collections?.kind === 'identified'
+          ? {
+              clientCode: collections.statement.clientCode,
+              businessName: collections.statement.businessName,
+              totalBalance: collections.statement.totalBalance,
+            }
+          : null,
       aiEnabled: ai.aiEnabled,
       contextHours,
       historyMessagesUsed: messages.length - 1,
@@ -83,11 +111,33 @@ export class AiSimulatorService {
     };
   }
 
+  /** Clientes con deuda para elegir en el simulador de Cobranzas. */
+  searchDebtors(tenantId: string, search: string) {
+    return searchCollectionDebtors(this.prisma, tenantId, search.slice(0, 80));
+  }
+
+  /** En Cobranzas, el simulador responde como el cliente elegido (o como un contacto no identificado). */
+  private async resolveSimulatedDebtor(
+    tenantId: string,
+    clientCode?: string,
+  ): Promise<CollectionsContactStatement> {
+    const contact = await resolveCollectionsContact(this.prisma, tenantId, {
+      clientCode,
+      name: SIMULATED_CUSTOMER.name,
+    });
+    // Un código sin deuda en la copia lo trata como no identificado: el simulador elige entre deudores
+    return contact.kind === 'no-debt' ? { kind: 'unidentified' } : contact;
+  }
+
   private async reply(params: {
     ai: AiProfile;
     isTechnical: boolean;
     messages: ReturnType<typeof buildSimulatedMessages>;
     contact: typeof SIMULATED_CUSTOMER | null;
+    collections: {
+      agentDirective: string | null | undefined;
+      contact: CollectionsContactStatement;
+    } | null;
   }) {
     const { ai, isTechnical, messages } = params;
     const apiKey =
@@ -117,7 +167,12 @@ export class AiSimulatorService {
             messages,
             params.contact ?? SIMULATED_CUSTOMER,
           )
-        : await this.replyAsModule(ai, messages, { apiKey, model });
+        : await this.replyAsModule(
+            ai,
+            messages,
+            { apiKey, model },
+            params.collections,
+          );
     } catch (error) {
       const { message } = error as Error;
       this.logger.error(`Error en simulación Gemini: ${message}`);
@@ -159,11 +214,23 @@ export class AiSimulatorService {
   }
 
   private async replyAsModule(
-    ai: AiProfile,
+    profileAi: AiProfile,
     messages: ReturnType<typeof buildSimulatedMessages>,
     gemini: { apiKey: string; model: string },
+    collectionsParams: {
+      agentDirective: string | null | undefined;
+      contact: CollectionsContactStatement;
+    } | null,
   ) {
     const latestMessage = messages[messages.length - 1].content;
+    const collections = collectionsParams
+      ? buildCollectionsAiInputs(
+          profileAi,
+          collectionsParams.agentDirective,
+          collectionsParams.contact,
+        )
+      : null;
+    const ai = collections?.ai ?? profileAi;
     const reply = await generateModuleAiReply({
       apiKey: gemini.apiKey,
       preferredModel: gemini.model,
@@ -173,8 +240,10 @@ export class AiSimulatorService {
         contactName: SIMULATED_CUSTOMER.name,
         recentMessages: messages,
         latestMessage,
+        moduleContext: collections?.moduleContext,
       }),
       temperature: ai.aiTemperature ?? 0.2,
+      protocol: collections?.protocol,
     });
 
     return {

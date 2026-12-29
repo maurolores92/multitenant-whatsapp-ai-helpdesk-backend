@@ -213,6 +213,17 @@ export class AiTrainingController {
   }
 
   // 5. Playground / Simulador en Vivo
+  /** Cobranzas: clientes con deuda para elegir como quién simular. */
+  @Get('simulate/debtors')
+  async searchSimulationDebtors(
+    @Param('tenantId') tenantId: string,
+    @CurrentUser() user: any,
+    @Query('search') search?: string,
+  ) {
+    this.assertTenantAccess(tenantId, user);
+    return this.simulator.searchDebtors(tenantId, search ?? '');
+  }
+
   @Post('simulate')
   async simulate(
     @Param('tenantId') tenantId: string,

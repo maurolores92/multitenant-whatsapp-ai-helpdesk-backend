@@ -4,11 +4,15 @@ import { PrismaService } from '../prisma/prisma.service';
 import {
   AccountForListing,
   DebtorRow,
-  StatementItem,
   buildDebtorRows,
-  daysOverdue,
   toAmount,
 } from './account-statement.mapper';
+import {
+  CollectionDebtorDetail,
+  loadCollectionStatement,
+} from './collection-statement.loader';
+
+export type { CollectionDebtorDetail } from './collection-statement.loader';
 
 /** Estado de la última sincronización de una empresa (HC o BK). */
 export interface CompanySyncStatus {
@@ -27,45 +31,9 @@ export interface CollectionDebtorsList {
   syncedAt: { hc: string | null; bk: string | null };
 }
 
-export interface DebtorInvoiceDetail {
-  voucherType: string;
-  voucherNumber: string;
-  issuedAt: string | null;
-  dueAt: string | null;
-  amount: number;
-  paidAmount: number;
-  pendingAmount: number;
-  status: string;
-  items: StatementItem[];
-}
-
-export interface DebtorCompanyDetail {
-  company: CollectionCompany;
-  businessName: string;
-  tradeName: string | null;
-  phone: string | null;
-  email: string | null;
-  balance: number;
-  pendingTotal: number;
-  daysOverdue: number;
-  syncedAt: string;
-  invoices: DebtorInvoiceDetail[];
-}
-
-export interface CollectionDebtorDetail {
-  clientCode: string;
-  businessName: string;
-  cuit: string | null;
-  totalBalance: number;
-  companies: DebtorCompanyDetail[];
-}
-
 const iso = (date: Date | null): string | null => date?.toISOString() ?? null;
 const amount = (value: Prisma.Decimal | number): number =>
   toAmount(Number(value));
-
-const asItems = (value: Prisma.JsonValue): StatementItem[] =>
-  Array.isArray(value) ? (value as unknown as StatementItem[]) : [];
 
 /** Clientes con deuda del módulo Cobranzas, armados con la copia sincronizada de HC y BK. */
 @Injectable()
@@ -134,52 +102,16 @@ export class CollectionsDebtorsService {
     clientCode: string,
     now = new Date(),
   ): Promise<CollectionDebtorDetail> {
-    const accounts = await this.prisma.collectionAccount.findMany({
-      where: { tenantId, clientCode: clientCode.trim() },
-      orderBy: { company: 'asc' },
-      include: {
-        invoices: { orderBy: [{ dueAt: 'asc' }, { issuedAt: 'asc' }] },
-      },
-    });
-    if (accounts.length === 0) {
+    const detail = await loadCollectionStatement(
+      this.prisma,
+      tenantId,
+      clientCode,
+      now,
+    );
+    if (!detail) {
       throw new NotFoundException('El cliente no tiene deuda registrada');
     }
-
-    const companies: DebtorCompanyDetail[] = accounts.map((account) => ({
-      company: account.company,
-      businessName: account.businessName,
-      tradeName: account.tradeName,
-      phone: account.phone,
-      email: account.email,
-      balance: amount(account.balance),
-      pendingTotal: amount(account.pendingTotal),
-      daysOverdue: daysOverdue(account.oldestDueAt, now),
-      syncedAt: account.syncedAt.toISOString(),
-      invoices: account.invoices.map((invoice) => ({
-        voucherType: invoice.voucherType,
-        voucherNumber: invoice.voucherNumber,
-        issuedAt: iso(invoice.issuedAt),
-        dueAt: iso(invoice.dueAt),
-        amount: amount(invoice.amount),
-        paidAmount: amount(invoice.paidAmount),
-        pendingAmount: amount(invoice.pendingAmount),
-        status: invoice.status,
-        items: asItems(invoice.items),
-      })),
-    }));
-    const main =
-      accounts.find((account) => account.company === CollectionCompany.HC) ??
-      accounts[0];
-
-    return {
-      clientCode: main.clientCode,
-      businessName: main.businessName,
-      cuit: main.cuit,
-      totalBalance: toAmount(
-        companies.reduce((sum, company) => sum + company.balance, 0),
-      ),
-      companies,
-    };
+    return detail;
   }
 
   /** Estado de la sincronización de HC y BK (siempre las dos, aunque nunca se hayan sincronizado). */

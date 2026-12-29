@@ -57,6 +57,8 @@ export const buildModuleConversationContext = (params: {
   latestMessage: string;
   /** Feriado de hoy, si la empresa lo cargó. */
   holidayName?: string | null;
+  /** Datos propios del módulo (ej. el estado de cuenta en Cobranzas), antes del historial. */
+  moduleContext?: string | null;
 }): string => {
   const today = new Date();
   const now = new Intl.DateTimeFormat('es-AR', {
@@ -73,6 +75,7 @@ export const buildModuleConversationContext = (params: {
   return [
     `FECHA Y HORA ACTUAL (Argentina): ${now} hs${params.holidayName ? ` — ${describeBusinessHours(today, params.holidayName)}` : ''}`,
     `CONTACTO EN CHAT: ${params.contactName}`,
+    params.moduleContext ?? '',
     ...buildConversationBlocks(params.recentMessages, params.latestMessage),
   ]
     .filter(Boolean)
@@ -88,6 +91,8 @@ export const generateModuleAiReply = async (params: {
   systemInstruction: string;
   userContext: string;
   temperature: number;
+  /** Protocolo del módulo; por defecto, el de derivación sin acceso a datos. */
+  protocol?: string;
 }): Promise<ModuleAiReply & { modelUsed: string }> => {
   const client = new GoogleGenAI({ apiKey: params.apiKey });
   const { result, modelUsed } = await generateGeminiWithFallback(
@@ -97,7 +102,7 @@ export const generateModuleAiReply = async (params: {
         model,
         contents: [{ role: 'user', parts: [{ text: params.userContext }] }],
         config: {
-          systemInstruction: `${params.systemInstruction}\n\n${HUMAN_HANDOFF_PROTOCOL}`,
+          systemInstruction: `${params.systemInstruction}\n\n${params.protocol ?? HUMAN_HANDOFF_PROTOCOL}`,
           temperature: params.temperature,
         },
       }),

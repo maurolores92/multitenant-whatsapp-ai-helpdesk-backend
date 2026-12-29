@@ -1,4 +1,4 @@
-import { IsString, IsNotEmpty, IsOptional, IsBoolean, IsArray, ValidateNested, IsIn } from 'class-validator';
+import { IsString, IsNotEmpty, IsOptional, IsBoolean, IsArray, ValidateNested, IsIn, MaxLength } from 'class-validator';
 import { Type } from 'class-transformer';
 
 export class CreateAiExampleDto {
@@ -53,6 +53,12 @@ export class SimulateAiDto {
   @IsString()
   @IsOptional()
   contactPhone?: string;
+
+  /** Probar como un cliente con deuda, con su estado de cuenta (Cobranzas). Vacío: contacto no identificado. */
+  @IsString()
+  @IsOptional()
+  @MaxLength(40)
+  collectionClientCode?: string;
 
   @IsArray()
   @ValidateNested({ each: true })
