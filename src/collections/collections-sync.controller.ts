@@ -1,9 +1,11 @@
 import {
+  Body,
   Controller,
   ForbiddenException,
   Get,
   HttpCode,
   Param,
+  Patch,
   Post,
   UseGuards,
 } from '@nestjs/common';
@@ -17,6 +19,8 @@ import { PERMISSIONS } from '../auth/constants/permissions.constant';
 import { CurrentUser } from '../auth/decorators/current-user.decorator';
 import { CollectionsDebtorsService } from './collections-debtors.service';
 import { CollectionsSyncService } from './collections-sync.service';
+import { CollectionsSyncSettingsService } from './collections-sync-settings.service';
+import { UpdateCollectionsSyncSettingsDto } from './dto/update-collections-sync-settings.dto';
 
 interface SessionUser {
   id: string;
@@ -36,6 +40,7 @@ export class CollectionsSyncController {
   constructor(
     private readonly debtors: CollectionsDebtorsService,
     private readonly sync: CollectionsSyncService,
+    private readonly settings: CollectionsSyncSettingsService,
   ) {}
 
   private assertCanAccessTenant(user: SessionUser, tenantId: string) {
@@ -45,17 +50,29 @@ export class CollectionsSyncController {
     );
   }
 
-  /** Estado de la sincronización de HC y BK. */
+  /** Estado de la sincronización de HC y BK y su configuración automática. */
   @Get()
   async getStatus(
     @Param('tenantId') tenantId: string,
     @CurrentUser() user: SessionUser,
   ) {
     this.assertCanAccessTenant(user, tenantId);
-    return {
-      running: this.sync.isRunning(tenantId),
-      companies: await this.debtors.syncStatus(tenantId),
-    };
+    const [companies, settings] = await Promise.all([
+      this.debtors.syncStatus(tenantId),
+      this.settings.get(tenantId),
+    ]);
+    return { running: this.sync.isRunning(tenantId), companies, settings };
+  }
+
+  /** Activa o desactiva la sincronización automática y define su hora (hora argentina). */
+  @Patch('settings')
+  updateSettings(
+    @Param('tenantId') tenantId: string,
+    @Body() dto: UpdateCollectionsSyncSettingsDto,
+    @CurrentUser() user: SessionUser,
+  ) {
+    this.assertCanAccessTenant(user, tenantId);
+    return this.settings.update(tenantId, dto, user.id);
   }
 
   /** Sincroniza ahora los estados de cuenta de HC y BK. */

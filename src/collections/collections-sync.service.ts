@@ -7,6 +7,10 @@ import { AuditService } from '../audit/audit.service';
 import { readErpConnection } from '../erp-sync/erp-connection.config';
 import { ErpAccountStatementsClient } from '../erp-sync/services/erp-account-statements.client';
 import { MappedAccount, mapErpStatement } from './account-statement.mapper';
+import {
+  DEFAULT_COLLECTIONS_SYNC_TIME,
+  isCollectionsAutoSyncDue,
+} from './collections-auto-sync.policy';
 
 /** Empresas de Tango que se sincronizan, en este orden. */
 export const COLLECTION_COMPANIES: CollectionCompany[] = [
@@ -75,12 +79,12 @@ export class CollectionsSyncService {
     return this.runningTenants.has(tenantId);
   }
 
-  /** Corrida diaria (00:30, hora argentina) para las empresas que tienen el módulo Cobranzas. */
-  @Cron('30 0 * * *', {
-    name: 'collections-account-statements',
-    timeZone: 'America/Argentina/Buenos_Aires',
-  })
-  async runDailySync(): Promise<void> {
+  /**
+   * Revisa cada minuto qué empresas con el módulo Cobranzas llegaron a su hora de sincronización diaria
+   * (configurable en Estados de cuenta; por defecto 00:30, hora argentina) y las sincroniza.
+   */
+  @Cron('* * * * *', { name: 'collections-account-statements' })
+  async runScheduledSync(now = new Date()): Promise<void> {
     if (readErpConnection().missing.length > 0) return;
 
     const lines = await this.prisma.whatsAppAgent.findMany({
@@ -88,11 +92,41 @@ export class CollectionsSyncService {
       select: { tenantId: true },
       distinct: ['tenantId'],
     });
-    for (const { tenantId } of lines) {
-      if (this.isRunning(tenantId)) continue;
+    if (lines.length === 0) return;
+
+    const tenantIds = lines.map((line) => line.tenantId);
+    const stored = await this.prisma.collectionSyncSettings.findMany({
+      where: { tenantId: { in: tenantIds } },
+      select: {
+        tenantId: true,
+        autoSyncEnabled: true,
+        syncTime: true,
+        lastAutoRunAt: true,
+      },
+    });
+    const byTenant = new Map(stored.map((row) => [row.tenantId, row]));
+
+    for (const tenantId of tenantIds) {
+      const settings = byTenant.get(tenantId) ?? {
+        autoSyncEnabled: true,
+        syncTime: DEFAULT_COLLECTIONS_SYNC_TIME,
+        lastAutoRunAt: null,
+      };
+      if (
+        !isCollectionsAutoSyncDue(settings, now) ||
+        this.isRunning(tenantId)
+      ) {
+        continue;
+      }
+      // Se marca antes de correr: aunque falle, no se reintenta hasta el día siguiente
+      await this.prisma.collectionSyncSettings.upsert({
+        where: { tenantId },
+        create: { tenantId, lastAutoRunAt: now },
+        update: { lastAutoRunAt: now },
+      });
       await this.syncTenant(tenantId).catch((error: unknown) =>
         this.logger.error(
-          `[Cobranzas] Falló la sincronización diaria de ${tenantId}: ${describeStatementsError(error)}`,
+          `[Cobranzas] Falló la sincronización automática de ${tenantId}: ${describeStatementsError(error)}`,
         ),
       );
     }

@@ -19,9 +19,22 @@ const buildController = () => {
       .mockResolvedValue([{ company: 'HC', ok: true, accounts: 2 }]),
     isRunning: jest.fn().mockReturnValue(false),
   };
+  const settings = {
+    get: jest
+      .fn()
+      .mockResolvedValue({ autoSyncEnabled: true, syncTime: '00:30' }),
+    update: jest
+      .fn()
+      .mockResolvedValue({ autoSyncEnabled: false, syncTime: '06:00' }),
+  };
   return {
-    controller: new CollectionsSyncController(debtors as never, sync as never),
+    controller: new CollectionsSyncController(
+      debtors as never,
+      sync as never,
+      settings as never,
+    ),
     sync,
+    settings,
   };
 };
 
@@ -63,5 +76,26 @@ describe('CollectionsSyncController', () => {
 
     await controller.run('tenant-2', { ...admin, role: Role.SUPER_ADMIN });
     expect(sync.syncTenant).toHaveBeenCalledWith('tenant-2', 'user-1');
+  });
+
+  it('devuelve la configuración automática junto con el estado', async () => {
+    const { controller } = buildController();
+
+    await expect(controller.getStatus('tenant-1', admin)).resolves.toEqual({
+      running: false,
+      companies: [{ company: 'HC' }],
+      settings: { autoSyncEnabled: true, syncTime: '00:30' },
+    });
+  });
+
+  it('guarda la configuración solo de la empresa propia', () => {
+    const { controller, settings } = buildController();
+    const dto = { autoSyncEnabled: false, syncTime: '06:00' };
+
+    expect(() => controller.updateSettings('tenant-2', dto, admin)).toThrow(
+      ForbiddenException,
+    );
+    void controller.updateSettings('tenant-1', dto, admin);
+    expect(settings.update).toHaveBeenCalledWith('tenant-1', dto, 'user-1');
   });
 });

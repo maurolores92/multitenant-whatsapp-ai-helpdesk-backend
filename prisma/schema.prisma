@@ -182,6 +182,7 @@ model Tenant {
   conversationHandoffs       ConversationHandoff[]
   collectionAccounts         CollectionAccount[]
   collectionSyncStates       CollectionSyncState[]
+  collectionSyncSettings     CollectionSyncSettings?
 
   @@map("tenants")
 }
@@ -1031,4 +1032,22 @@ model CollectionSyncState {
 
   @@unique([tenantId, company])
   @@map("collection_sync_states")
+}
+
+/// Sincronización automática de estados de cuenta de una empresa (Módulos > Cobranzas > Estados de cuenta).
+/// Sin fila, rige lo predeterminado: activa todos los días a las 00:30.
+model CollectionSyncSettings {
+  id       String @id @default(uuid())
+  tenantId String @unique
+  tenant   Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  autoSyncEnabled Boolean   @default(true)
+  /// Hora argentina "HH:mm" de la corrida diaria
+  syncTime        String    @default("00:30")
+  /// Última corrida automática: evita repetirla en el mismo día
+  lastAutoRunAt   DateTime?
+
+  updatedAt DateTime @updatedAt
+
+  @@map("collection_sync_settings")
 }

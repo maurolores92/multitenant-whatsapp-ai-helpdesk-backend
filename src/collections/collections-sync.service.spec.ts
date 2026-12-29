@@ -38,6 +38,10 @@ const buildService = () => {
       deleteMany: jest.fn().mockResolvedValue({ count: 0 }),
     },
     whatsAppAgent: { findMany: jest.fn().mockResolvedValue([]) },
+    collectionSyncSettings: {
+      findMany: jest.fn().mockResolvedValue([]),
+      upsert: jest.fn().mockResolvedValue({}),
+    },
     $transaction: jest.fn((fn: (client: typeof tx) => Promise<unknown>) =>
       fn(tx),
     ),
@@ -51,6 +55,63 @@ const buildService = () => {
   );
   return { service, prisma, tx, audit, client };
 };
+
+describe('CollectionsSyncService.runScheduledSync', () => {
+  const ENV = process.env;
+  beforeEach(() => {
+    process.env = {
+      ...ENV,
+      ERP_BASE_URL: 'http://erp.test',
+      ERP_SYNC_API_KEY: 'key',
+    };
+  });
+  afterEach(() => {
+    process.env = ENV;
+  });
+
+  // 10:00 en Argentina (UTC-3)
+  const now = new Date('2026-12-29T13:00:00.000Z');
+
+  it('sincroniza a cada empresa al llegar a su hora y la marca para no repetir en el día', async () => {
+    const { service, prisma } = buildService();
+    prisma.whatsAppAgent.findMany.mockResolvedValue([
+      { tenantId: 't-default' },
+      { tenantId: 't-tarde' },
+      { tenantId: 't-apagada' },
+      { tenantId: 't-hecha' },
+    ]);
+    prisma.collectionSyncSettings.findMany.mockResolvedValue([
+      {
+        tenantId: 't-tarde',
+        autoSyncEnabled: true,
+        syncTime: '18:00',
+        lastAutoRunAt: null,
+      },
+      {
+        tenantId: 't-apagada',
+        autoSyncEnabled: false,
+        syncTime: '00:30',
+        lastAutoRunAt: null,
+      },
+      {
+        tenantId: 't-hecha',
+        autoSyncEnabled: true,
+        syncTime: '09:00',
+        lastAutoRunAt: new Date('2026-12-29T12:05:00.000Z'),
+      },
+    ]);
+    const syncTenant = jest.spyOn(service, 'syncTenant').mockResolvedValue([]);
+
+    await service.runScheduledSync(now);
+
+    expect(syncTenant.mock.calls).toEqual([['t-default']]);
+    expect(prisma.collectionSyncSettings.upsert).toHaveBeenCalledWith({
+      where: { tenantId: 't-default' },
+      create: { tenantId: 't-default', lastAutoRunAt: now },
+      update: { lastAutoRunAt: now },
+    });
+  });
+});
 
 describe('CollectionsSyncService', () => {
   it('sincroniza HC y BK por separado y borra a quien ya no debe', async () => {
