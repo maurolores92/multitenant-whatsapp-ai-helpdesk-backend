@@ -89,7 +89,8 @@ describe('decideOutreach', () => {
     expect(result).toEqual({ kind: 'INSISTENCE', insistenceNumber: 3 });
   });
 
-  it('no debe escribir antes ni después de los días de campaña', () => {
+  it('no debe escribir antes ni después de los días hábiles de campaña', () => {
+    // 2026-12 con firstSendDay=3 (jueves) y sendDays=4 -> días hábiles: 3, 4, 7 y 8 (5 y 6 son fin de semana)
     const settings = { ...SETTINGS, firstSendDay: 3 };
 
     const before = decideOutreach(
@@ -97,13 +98,19 @@ describe('decideOutreach', () => {
       CLIENT,
       readArgentinaClock(ar(2, 10)),
     );
-    const after = decideOutreach(
+    const duringNextWeek = decideOutreach(
       settings,
       CLIENT,
       readArgentinaClock(ar(7, 10)),
     );
+    const after = decideOutreach(
+      settings,
+      CLIENT,
+      readArgentinaClock(ar(9, 10)),
+    );
 
     expect(before).toBeNull();
+    expect(duringNextWeek).toEqual({ kind: 'INITIAL' });
     expect(after).toBeNull();
   });
 
