@@ -39,6 +39,16 @@ describe('resolveCampaignStatus', () => {
     expect(result.nextSendAt).toEqual(new Date(Date.UTC(2027, 0, 1, 12)));
   });
 
+  it('debe pasar al primer horario del próximo día hábil salteando sábado y domingo', () => {
+    const fridayStart = { ...CONFIG, firstSendDay: 4, sendDays: 4 };
+    const afterFridayLastSlot = statusAt(ar(12, 4, 18), fridayStart);
+    const duringWeekend = statusAt(ar(12, 5, 10), fridayStart);
+
+    expect(afterFridayLastSlot.phase).toBe('RUNNING');
+    expect(afterFridayLastSlot.nextSendAt).toEqual(ar(12, 7, 9));
+    expect(duringWeekend.nextSendAt).toEqual(ar(12, 7, 9));
+  });
+
   it('debe reconocer una campaña desactivada, sin configurar o con error', () => {
     const disabled = statusAt(ar(12, 2, 10), { ...CONFIG, isEnabled: false });
     const missing = statusAt(ar(12, 2, 10), null);

@@ -3,7 +3,10 @@ import {
   argentinaInstant,
   parseTimeOfDay,
 } from '../../accounting-outreach/argentina-clock';
-import { campaignWindow } from '../../accounting-outreach/outreach-schedule.policy';
+import {
+  campaignDays,
+  campaignWindow,
+} from '../../accounting-outreach/outreach-schedule.policy';
 
 export type CampaignPhase =
   'NOT_CONFIGURED' | 'DISABLED' | 'UPCOMING' | 'RUNNING' | 'FINISHED';
@@ -30,24 +33,25 @@ const sortedMinutes = (sendTimes: string[]): number[] =>
     .filter((minutes): minutes is number => minutes !== null)
     .sort((a, b) => a - b);
 
-/** Próximo horario de envío de la campaña a partir de ahora (hora argentina). */
+/** Próximo horario de envío de la campaña en días hábiles a partir de ahora (hora argentina). */
 const findNextSend = (
   config: CampaignConfig,
   clock: ArgentinaClock,
   times: number[],
 ): Date | null => {
   if (times.length === 0) return null;
-  const { firstDay, lastDay } = campaignWindow(config, clock.monthKey);
+  const days = campaignDays(config, clock.monthKey);
 
-  if (clock.day < firstDay)
-    return argentinaInstant(clock.monthKey, firstDay, times[0]);
-  if (clock.day <= lastDay) {
+  if (days.includes(clock.day)) {
     const laterToday = times.find((minutes) => minutes > clock.minutes);
     if (laterToday !== undefined)
       return argentinaInstant(clock.monthKey, clock.day, laterToday);
-    if (clock.day < lastDay)
-      return argentinaInstant(clock.monthKey, clock.day + 1, times[0]);
   }
+
+  const nextDay = days.find((day) => day > clock.day);
+  if (nextDay !== undefined)
+    return argentinaInstant(clock.monthKey, nextDay, times[0]);
+
   const nextMonth = nextMonthKey(clock.monthKey);
   return argentinaInstant(
     nextMonth,

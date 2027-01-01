@@ -1,5 +1,6 @@
 import { readArgentinaClock } from './argentina-clock';
 import {
+  campaignDays,
   campaignWindow,
   decideOutreach,
   OutreachClientState,
@@ -162,25 +163,56 @@ describe('decideOutreach', () => {
 });
 
 describe('campaignWindow', () => {
-  it('debe usar los días configurados cuando entran en el mes', () => {
+  it('debe usar los días hábiles configurados salteando sábados y domingos', () => {
+    // 2026-12: 4=viernes, 5=sábado, 6=domingo, 7=lunes, 8=martes, 9=miércoles
+    expect(
+      campaignDays({ firstSendDay: 4, sendDays: 4 }, '2026-12'),
+    ).toEqual([4, 7, 8, 9]);
+    // Si empieza un sábado (5), arranca el lunes siguiente (7)
+    expect(
+      campaignDays({ firstSendDay: 5, sendDays: 3 }, '2026-12'),
+    ).toEqual([7, 8, 9]);
     expect(
       campaignWindow({ firstSendDay: 29, sendDays: 2 }, '2026-12'),
     ).toEqual({ firstDay: 29, lastDay: 30 });
   });
 
-  it('debe adelantar la campaña en los meses cortos para terminar el último día', () => {
+  it('no debe escribir sábado ni domingo y debe completar los N días hábiles el lunes siguiente', () => {
+    const fridayStart = { ...SETTINGS, firstSendDay: 4, sendDays: 4 };
+
+    expect(
+      decideOutreach(fridayStart, CLIENT, readArgentinaClock(ar(4, 9))),
+    ).toEqual({ kind: 'INITIAL' });
+    expect(
+      decideOutreach(fridayStart, CLIENT, readArgentinaClock(ar(5, 9))),
+    ).toBeNull();
+    expect(
+      decideOutreach(fridayStart, CLIENT, readArgentinaClock(ar(6, 9))),
+    ).toBeNull();
+    expect(
+      decideOutreach(fridayStart, CLIENT, readArgentinaClock(ar(7, 9))),
+    ).toEqual({ kind: 'INITIAL' });
+    expect(
+      decideOutreach(fridayStart, CLIENT, readArgentinaClock(ar(9, 17))),
+    ).toEqual({ kind: 'INITIAL' });
+    expect(
+      decideOutreach(fridayStart, CLIENT, readArgentinaClock(ar(10, 9))),
+    ).toBeNull();
+  });
+
+  it('debe adelantar la campaña en los meses cortos usando días hábiles para entrar en el mes', () => {
     const settings = { firstSendDay: 29, sendDays: 3 };
 
     expect(campaignWindow(settings, '2027-02')).toEqual({
-      firstDay: 26,
-      lastDay: 28,
+      firstDay: 24,
+      lastDay: 26,
     });
     expect(campaignWindow(settings, '2028-02')).toEqual({
-      firstDay: 27,
+      firstDay: 25,
       lastDay: 29,
     });
     expect(campaignWindow(settings, '2026-11')).toEqual({
-      firstDay: 28,
+      firstDay: 26,
       lastDay: 30,
     });
   });
